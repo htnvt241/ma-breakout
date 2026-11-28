@@ -114,6 +114,24 @@ def run(data, stocks, cal, bench_adj, log):
                 continue
             sig_t.append(cal_idx[d]); sig_j.append(j)
     sig_t, sig_j = np.array(sig_t), np.array(sig_j)
+    # 檢查：用每檔自己的交易日算 +20 日（和網站清單相同算法），和對齊日曆後的算法比較
+    own = []
+    for j, code in enumerate(codes):
+        rows = data[code]
+        adj = np.array([r[5] for r in rows])
+        res = S.compute_stock(adj)
+        for k in np.nonzero(res["sig"] & (res["type"] == S.TYPE_FIRST))[0]:
+            d = rows[k][0]
+            if d < "2015-01-01" or d < listed.get(code, "") or k + 20 >= len(rows):
+                continue
+            own.append((d, adj[k + 20] / adj[k] - 1, rows[k][4], rows[k][6]))
+    ow = np.array([x[1] for x in own])
+    o22 = np.array([x[1] for x in own if x[0] >= "2022-01-01"])
+    zero = np.mean(np.abs(ow) < 1e-9)
+    log(f"[檢查] 首次訊號 +20日（自己的交易日）：{len(ow)} 筆，平均 {ow.mean():.4f}，中位數 {np.median(ow):.5f}，"
+        f"勝率 {np.mean(ow > 0):.3f}，剛好 0 的比例 {zero:.3f}；2022 起 {len(o22)} 筆 平均 {o22.mean():.4f} 中位數 {np.median(o22):.5f} 勝率 {np.mean(o22 > 0):.3f}")
+    zs = [x for x in own if abs(x[1]) < 1e-9][:15]
+    log("[檢查] 剛好 0 的例子：" + "；".join(f"{x[0]} 收{x[2]:.2f} 量{x[3]:.0f}" for x in zs))
     bench = np.array([bench_adj.get(d, np.nan) for d in cal])
     bench = ffill(bench[:, None])[:, 0]
     b20 = np.full(T, np.nan)
