@@ -1,14 +1,14 @@
 :root {
   --bg: #0b0d10; --panel: #12151a; --panel2: #171b21; --border: #262b33; --grid: #1c2027;
   --text: #e7e9ec; --muted: #8b929c; --cross: #c9ced6; --accent: #4a8df0;
-  --up: #f0504c; --down: #2cb36b; --signal: #ffe100; --signal-bear: #39ff14; --signal-bear-edge: #06210a;
+  --up: #f0504c; --down: #2cb36b; --signal: #ffe100; --signal-bear: #39ff14; --signal-bear-edge: #06210a; --rs: #29b6f6; --rsline: #d7dbe0;
   --ma5: #b38cff; --ma10: #f2a93b; --ma20: #ff6fa3; --ma60: #4cc76b; --ma120: #6f7dff;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 [data-theme="light"] {
   --bg: #f6f7f9; --panel: #ffffff; --panel2: #f1f3f6; --border: #dde1e7; --grid: #eef0f3;
   --text: #1d2228; --muted: #6b7380; --cross: #3a4048; --accent: #2f6fdb;
-  --up: #e0302b; --down: #13995a; --signal: #e0a800; --signal-bear: #1fc40a; --signal-bear-edge: #0b3d05;
+  --up: #e0302b; --down: #13995a; --signal: #e0a800; --signal-bear: #1fc40a; --signal-bear-edge: #0b3d05; --rs: #0277bd; --rsline: #4a515b;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -67,7 +67,9 @@ input[type=number] { width: 64px; }
    下方留空間給 RS 指標，一個畫面就能全部看到。比例：大盤 40%、個股 60%。 */
 .ichart { height: max(170px, calc(min(100vh - 92px, 900px) * 0.4)); }
 .chart { height: max(300px, calc(min(100vh - 92px, 900px) * 0.6)); }
-.ichart canvas, .chart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
+.rpanel { border-top: 1px dashed var(--border); }
+.rchart { height: 170px; }
+.ichart canvas, .chart canvas, .rchart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
 /* 浮在圖內左上角的開高低收、均線數值（不佔高度，也不擋滑鼠） */
 .ov { position: absolute; left: 10px; top: 4px; right: 210px; pointer-events: none; font-size: 12px; line-height: 16px;
   text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }

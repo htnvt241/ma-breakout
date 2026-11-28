@@ -42,6 +42,10 @@
       <div id="chart" class="chart"></div>
       <div class="ov mono"><div id="cLegend"></div><div id="cMA"></div></div>
     </div>
+    <div class="panel rpanel">
+      <div id="rchart" class="rchart"></div>
+      <div class="ov mono"><div id="rLegend"></div></div>
+    </div>
     <div class="chart-foot">
       <span><i class="ln" style="background:var(--ma5)"></i>5MA</span>
       <span><i class="ln" style="background:var(--ma10)"></i>10MA</span>
@@ -51,10 +55,14 @@
       <span><b class="sigc">▲</b> 選取的訊號日</span>
       <span><span class="sigc" style="font-size:10px">▲</span> <span class="muted">其他訊號日</span></span>
       <span><b class="bearc">▼</b> <span class="muted">大盤空方訊號</span></span>
+      <span><i class="ln" style="background:var(--rs);height:3px"></i>RS 評級</span>
+      <span><i class="ln" style="background:var(--rsline)"></i><span class="muted">RS 線（● 創一年新高）</span></span>
       <span class="help" tabindex="0">說明 ?<span class="tip">
         <b>個股圖</b>：K 線為還原權值；下方柱狀是成交量（張）；水平虛線是選取訊號日的收盤價。<br>
         <b>大盤圖</b>：黃色＝大盤出現均線發散突破（多方）；螢光綠＝反向的均線發散跌破（空方：20MA &lt; 60MA &lt; 120MA、收盤跌破前 10 日最低收盤、5／10／20MA 都下彎且 5MA 下彎最快）。箭頭＝首次，小三角＝再次（連續天數不另外標）。黃色直虛線＝個股選取的訊號日。<br>
-        <b>操作</b>：滾輪縮放、拖曳平移、雙擊還原，兩張圖會一起動。
+        <b>RS 評級</b>（1～99）：和全部上市＋上櫃股票比，過去一年的漲幅贏過多少比例的股票（最近 3 個月的權重加倍）。例如 85＝贏過約 85% 的股票。70 以上是強勢股的基本門檻，80～90 以上是市場領頭羊。上市櫃未滿 240 個交易日沒有評級。<br>
+        <b>RS 線</b>：個股還原收盤價 ÷ 所屬大盤指數（上市股除以加權指數、上櫃股除以櫃買指數），往上代表比大盤強；高度自動縮放，只看形狀與是否創新高。圓點＝創一年（250 個交易日）新高，股價還沒創新高時特別值得注意。<br>
+        <b>操作</b>：滾輪縮放、拖曳平移、雙擊還原，三張圖會一起動。
       </span></span>
     </div>
   </section>

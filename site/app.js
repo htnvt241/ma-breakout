@@ -21,7 +21,7 @@
   // 大盤圖
   const IDX_NAME = { TWII: '加權指數', TWOII: '櫃買指數' };
   const idxCache = new Map();
-  let ichart, curIdx = null;      // curIdx：目前大盤圖的資料（已對齊個股日期）
+  let ichart, rchart, curIdx = null, curRS = null;      // curIdx：目前大盤圖的資料（已對齊個股日期）
   let idxMode = 'auto';
   try { idxMode = localStorage.getItem('idxMode') || 'auto'; } catch (e) {}
 
@@ -97,17 +97,16 @@
     $('fFrom').value = $('fFrom').min = $('fTo').min = META.sig_start;
     $('fTo').value = $('fFrom').max = $('fTo').max = META.last_date;
 
-    // 兩張圖連動：縮放／平移時把畫面範圍同步給另一張；滑鼠位置也同步（另一張畫直線）
-    chart = new KChart($('chart'), {
-      topPad: 38,
-      onHover: i => { legend(i); ichart.setHoverIdx(i); },
-      onView: (s, r) => ichart && ichart.setView(s, r),
+    // 三張圖（大盤、個股、RS）連動：縮放／平移時把畫面範圍同步給其他圖；滑鼠位置也同步（其他圖畫直線）
+    const charts = [];
+    const sync = src => ({
+      onHover: i => { legend(i); charts.forEach(c => c !== src.c && c.setHoverIdx(i)); },
+      onView: (sp, r) => charts.forEach(c => c !== src.c && c.setView(sp, r)),
     });
-    ichart = new KChart($('ichart'), {
-      volume: false, xAxis: false, topPad: 38,
-      onHover: i => { legend(i); chart.setHoverIdx(i); },
-      onView: (s, r) => chart.setView(s, r),
-    });
+    const mk = (Cls, el, o) => { const src = {}; src.c = new Cls(el, Object.assign(o, sync(src))); charts.push(src.c); return src.c; };
+    chart = mk(KChart, $('chart'), { topPad: 38 });
+    ichart = mk(KChart, $('ichart'), { volume: false, xAxis: false, topPad: 38 });
+    rchart = mk(RSChart, $('rchart'), { volume: false, xAxis: false, topPad: 24 });
     bindUI();
     refresh(true);
   }
@@ -268,7 +267,8 @@
       return { t: new Date(t).toISOString().slice(0, 10), o: js.o[i], h: js.h[i], l: js.l[i], c: js.c[i], v: js.v[i] };
     });
     const c = bars.map(b => b.c);
-    const px = { bars, ma: calcMA(c), idx: new Map(bars.map((b, i) => [b.t, i])) };
+    const px = { bars, ma: calcMA(c), idx: new Map(bars.map((b, i) => [b.t, i])),
+      rs: js.rs ? js.rs.map(v => v || null) : bars.map(() => null) };
     pxCache.set(code, px);
     if (pxCache.size > 40) pxCache.delete(pxCache.keys().next().value);
     return px;
@@ -384,7 +384,7 @@
     }
     if (curSig !== s) return;   // 使用者已經換到別檔
     curPx = px;
-    curIdx = null;
+    curIdx = null; curRS = null;
     const si = px.idx.get(s.d);
     const other = SIGS.filter(x => x.code === s.code && x !== s && filterOK(x)).map(x => px.idx.get(x.d)).filter(i => i != null);
     chart.setData({
@@ -396,10 +396,46 @@
     }
     legend(null);
     showIdx(s, px, si);
+    showRS(s, px, si);
+  }
+
+  // ---------- RS 區塊
+  // RS 線＝個股還原收盤 ÷ 所屬大盤指數（上市÷加權、上櫃÷櫃買；不跟著大盤圖的切換按鈕變），第一天換算成 100
+  async function showRS(s, px, si) {
+    const key = s.market ? 'TWOII' : 'TWII';
+    let ix = null;
+    try { ix = await loadIdx(key); } catch (e) { /* 指數抓不到：只畫 RS 評級 */ }
+    if (curSig !== s || curPx !== px) return;
+    const raw = px.bars.map(b => { const j = ix ? ix.pos.get(b.t) : null; return j == null ? null : b.c / ix.bars[j].c; });
+    const base = raw.find(v => v != null);
+    const line = raw.map(v => v == null ? null : v / base * 100);
+    // 創一年新高：比前 250 個交易日（至少要有 120 天資料）都高
+    const nh = line.map((v, i) => {
+      if (v == null) return false;
+      let m = -Infinity, cnt = 0;
+      for (let k = Math.max(0, i - 250); k < i; k++) if (line[k] != null) { cnt++; if (line[k] > m) m = line[k]; }
+      return cnt >= 120 && v > m;
+    });
+    curRS = { key, line, nh };
+    rchart.setData({ bars: px.bars, rs: px.rs, line, nh, from: Math.max(0, (si ?? px.bars.length - 1) - 60),
+      view: { spacing: chart.spacing, right: chart.right } });
+    rsLegend(null);
+  }
+
+  function rsLegend(i) {
+    if (!curPx) return;
+    if (i == null) i = curPx.bars.length - 1;
+    const r = curPx.rs[i], L = curRS ? curRS.line[i] : null;
+    const lab = r == null ? '<span class="muted">—（上市櫃未滿 240 個交易日）</span>'
+      : `<b style="color:var(--rs)">${r}</b>${r >= 90 ? ' <span class="muted">領頭羊</span>' : r >= 80 ? ' <span class="muted">強勢</span>' : r >= 70 ? ' <span class="muted">達門檻</span>' : ''}`;
+    $('rLegend').innerHTML = `<b>${curPx.bars[i].t}</b><span>RS 評級 ${lab}</span>` +
+      (curRS ? `<span style="color:var(--rsline)">RS 線 ${L == null ? '—' : L.toFixed(1)}${curRS.nh[i] ? ' ●創一年新高' : ''}` +
+        ` <span class="muted">（÷${IDX_NAME[curRS.key]}）</span></span>` : '');
   }
 
   function legend(i) {
     idxLegend(i);
+    rsLegend(i);
     if (!curPx) return;
     const n = curPx.bars.length;
     if (i == null) i = n - 1;

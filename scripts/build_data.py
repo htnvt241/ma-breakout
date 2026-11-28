@@ -34,6 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import index_data as IDX  # noqa: E402
+import rs as RS  # noqa: E402
 import signals as S  # noqa: E402
 import sim_data as SIM  # noqa: E402
 from official import NO_DATA, Official, official_ret, weekdays  # noqa: E402
@@ -643,6 +644,12 @@ def main():
         idx_check[key] = chk
     log(f"指數官方資料：本次抓 {ioff.fetched} 個月，失敗 {len(ioff.failed)} 個月")
 
+    # 3d. RS 評級（上市＋上櫃一起排名，K 線圖期間每天都算好）
+    t_rs = time.time()
+    rs_map, rs_counts = RS.compute(data, stocks, cal, px_start.isoformat())
+    rs_last = rs_counts.get(last_date, 0)
+    log(f"RS 評級：{len(rs_counts)} 天，最新一天 {rs_last} 檔有評級（{time.time() - t_rs:.0f} 秒）")
+
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
     if os.environ.get("RS_STUDY") == "true":   # 手動觸發的一次性研究，不影響網站內容
@@ -705,7 +712,10 @@ def main():
         k0 = next((k for k, d in enumerate(dates) if d >= px_start.isoformat()), len(dates))
         if k0 < len(dates):   # K 線圖只放 px_start 之後（檔案比較小）；更早的只給交易模擬用
             with open(os.path.join(OUT, "data", "px", f"{code}.json"), "w", encoding="utf-8") as fh:
-                json.dump(encode_px(rows[k0:], adj[k0:], f[k0:]), fh, separators=(",", ":"))
+                js = encode_px(rows[k0:], adj[k0:], f[k0:])
+                rm = rs_map.get(code, {})
+                js["rs"] = [rm.get(d, 0) for d in dates[k0:]]   # RS 評級，0＝沒有評級（上市櫃未滿 240 個交易日）
+                json.dump(js, fh, separators=(",", ":"))
 
         # 交易模擬紀錄
         in_cal = np.array([d in cal_idx for d in dates])
@@ -817,6 +827,7 @@ def main():
         "repairs": repairs,
         "official": {"fetched": off.fetched, "failed": off.failed, "pending": pending},
         "index": idx_check,
+        "rs": {"last_count": rs_last, "days": len(rs_counts), "min_count": min(rs_counts.values()) if rs_counts else 0},
         "index_official_failed": ioff.failed,
     }
     with open(os.path.join(OUT, "data", "check.json"), "w", encoding="utf-8") as fh:

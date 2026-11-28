@@ -397,5 +397,106 @@
     }
   }
 
+  // RS 區塊：RS 評級（1～99，右側刻度）＋ RS 線（個股 ÷ 大盤，自動縮放、不標刻度）
+  // 沿用 KChart 的縮放、平移、十字線與連動，只換畫法。
+  class RSChart extends KChart {
+    setData(d) {
+      // d: {bars（只用日期與長度）, rs:[1～99 或 null], line:[數值或 null], nh:[是否創新高], from, view}
+      Object.assign(this, { bars: d.bars, rs: d.rs, line: d.line, nh: d.nh || [], from: d.from || 0 });
+      if (d.view && d.view.spacing != null) this.setView(d.view.spacing, d.view.right);
+      else this.resetView();
+    }
+
+    _draw() {
+      const ctx = this.ctx, W = this.w, H = this.h, n = this.bars.length;
+      ctx.clearRect(0, 0, W, H);
+      if (!n || this.spacing == null) return;
+      const C = this.colors(), pw = this.plotW(), top = this.opts.topPad, bot = H - 6;
+      const s = getComputedStyle(this.el), cRS = s.getPropertyValue('--rs').trim(), cLine = s.getPropertyValue('--rsline').trim();
+      const lo = Math.max(0, Math.ceil(this.right - pw / this.spacing)), hi = Math.min(n - 1, Math.floor(this.right));
+      if (hi < lo) return;
+      const y = v => top + (99 - v) / 98 * (bot - top);
+      ctx.font = FONT; ctx.lineWidth = 1;
+
+      // 80～99 淡色底、70/80/90 參考線
+      ctx.fillStyle = C.accent; ctx.globalAlpha = 0.07;
+      ctx.fillRect(0, y(99), pw, y(80) - y(99));
+      ctx.globalAlpha = 1;
+      ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+      for (const v of [1, 50, 70, 80, 90, 99]) {
+        const yy = Math.round(y(v)) + 0.5;
+        ctx.strokeStyle = C.grid;
+        if (v >= 70 && v <= 90) { ctx.setLineDash([3, 3]); ctx.strokeStyle = C.text; ctx.globalAlpha = 0.5; }
+        ctx.beginPath(); ctx.moveTo(0, yy); ctx.lineTo(pw, yy); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        ctx.fillStyle = C.text; ctx.fillText(String(v), pw + 8, yy);
+      }
+
+      ctx.save();
+      ctx.beginPath(); ctx.rect(0, 0, pw, H); ctx.clip();
+      const path = (arr, yf) => {
+        ctx.beginPath();
+        let started = false;
+        for (let i = Math.max(0, lo - 1); i <= Math.min(n - 1, hi + 1); i++) {
+          if (arr[i] == null) { started = false; continue; }
+          const xx = this.x(i), yy = yf(arr[i]);
+          if (!started) { ctx.moveTo(xx, yy); started = true; } else ctx.lineTo(xx, yy);
+        }
+        ctx.stroke();
+      };
+      // RS 線（依畫面上看得到的範圍自動縮放）
+      let lmin = Infinity, lmax = -Infinity;
+      for (let i = lo; i <= hi; i++) {
+        const v = this.line[i];
+        if (v != null) { if (v < lmin) lmin = v; if (v > lmax) lmax = v; }
+      }
+      if (isFinite(lmin)) {
+        const pad = (lmax - lmin) * 0.08 || lmax * 0.02 || 1;
+        const a = lmin - pad, b = lmax + pad;
+        const yl = v => top + (b - v) / (b - a) * (bot - top);
+        ctx.strokeStyle = cLine; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.85;
+        path(this.line, yl);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = cLine;
+        for (let i = lo; i <= hi; i++) {
+          if (!this.nh[i] || this.line[i] == null) continue;
+          ctx.beginPath(); ctx.arc(this.x(i), yl(this.line[i]), 2.6, 0, Math.PI * 2); ctx.fill();
+        }
+      }
+      // RS 評級
+      ctx.strokeStyle = cRS; ctx.lineWidth = 1.6;
+      path(this.rs, y);
+      ctx.lineWidth = 1;
+
+      // 十字線
+      let hover = null, vx = null;
+      if (this.mouse && this.mouse.x < pw) { hover = Math.min(hi, Math.max(lo, this.idxAt(this.mouse.x))); vx = hover; }
+      else if (this.extHover != null && this.extHover >= lo && this.extHover <= hi) vx = this.extHover;
+      if (vx != null) {
+        const xx = Math.round(this.x(vx)) + 0.5;
+        ctx.strokeStyle = C.cross; ctx.setLineDash([4, 4]); ctx.globalAlpha = 0.6;
+        ctx.beginPath(); ctx.moveTo(xx, 0); ctx.lineTo(xx, H);
+        if (hover != null) { const yy = Math.round(this.mouse.y) + 0.5; ctx.moveTo(0, yy); ctx.lineTo(pw, yy); }
+        ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      }
+      ctx.restore();
+
+      // 最新評級標籤
+      let li = n - 1;
+      while (li > 0 && this.rs[li] == null) li--;
+      if (this.rs[li] != null && hi >= li) {
+        const yy = y(this.rs[li]);
+        ctx.fillStyle = cRS; ctx.fillRect(pw + 1, yy - 9, AXIS_W - 2, 18);
+        ctx.fillStyle = '#fff'; ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+        ctx.fillText(String(this.rs[li]), pw + 6, yy);
+      }
+      if (this.opts.onHover && hover !== this._lastHover) {
+        this._lastHover = hover;
+        this.opts.onHover(hover);
+      }
+    }
+  }
+
   window.KChart = KChart;
+  window.RSChart = RSChart;
 })();
