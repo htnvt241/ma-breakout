@@ -62,9 +62,11 @@ input[type=number] { width: 64px; }
 /* 兩張圖（大盤、個股）的高度跟著螢幕高度調整，筆電上也能同時看到 */
 .panel { position: relative; background: var(--panel); border: 1px solid var(--border); border-top: 0; border-bottom: 0; }
 .ipanel { border-bottom: 1px dashed var(--border); }
-/* 標題列＋大盤圖＋個股圖＋圖例剛好一個畫面高：扣掉標題列與圖例約 92px，剩下的大盤 36%、個股（含成交量）64% */
-.ichart { height: max(170px, calc((100vh - 92px) * 0.36)); }
-.chart { height: max(320px, calc((100vh - 92px) * 0.64)); }
+/* 筆電等較矮的螢幕：標題列＋大盤圖＋個股圖＋圖例剛好一個畫面高（扣掉標題列與圖例約 92px）。
+   外接大螢幕：兩張圖合計最多 900px（大盤 360、個股含成交量 540），不再跟著螢幕放大，
+   下方留空間給 RS 指標，一個畫面就能全部看到。比例：大盤 40%、個股 60%。 */
+.ichart { height: max(170px, calc(min(100vh - 92px, 900px) * 0.4)); }
+.chart { height: max(300px, calc(min(100vh - 92px, 900px) * 0.6)); }
 .ichart canvas, .chart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
 /* 浮在圖內左上角的開高低收、均線數值（不佔高度，也不擋滑鼠） */
 .ov { position: absolute; left: 10px; top: 4px; right: 210px; pointer-events: none; font-size: 12px; line-height: 16px;
