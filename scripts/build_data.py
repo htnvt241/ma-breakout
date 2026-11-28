@@ -33,6 +33,7 @@ from html.parser import HTMLParser
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import index_data as IDX  # noqa: E402
 import signals as S  # noqa: E402
 import sim_data as SIM  # noqa: E402
 from official import NO_DATA, Official, official_ret, weekdays  # noqa: E402
@@ -606,12 +607,54 @@ def main():
         log(f"0050 在 Yahoo 缺少 {len(bench_missing)} 個交易日：{', '.join(bench_missing[:20])}")
     log(f"交易日曆 {len(cal)} 天（{cal[0]} ~ {cal[-1]}）")
 
+    # 3c. 大盤指數（加權、櫃買）：官方每月歷史行情為主、Yahoo 補；抓不到不擋發布
+    idx_fetch = months_back(px_start, 14).isoformat()   # 多抓一年給均線、訊號暖機
+    idx_out = months_back(px_start, 7).isoformat()      # 網頁檔從這天起（K 線圖第一天的 120MA 就有值）
+    ioff = IDX.IndexOfficial(http_get, log, get_prev("data/index_official.json"),
+                             os.path.join(MOCK_DIR, "") if MOCK_DIR else None)
+    months = IDX.month_list(idx_fetch, last_date)
+    idx_files, idx_check = {}, {}
+    for key, info in IDX.INDEXES.items():
+        try:
+            ioff.update(key, months, set(months[-2:]))
+            try:
+                yrows = fetch_yahoo(info["yahoo"], date.fromisoformat(idx_fetch))
+            except Exception as e:  # noqa: BLE001
+                log(f"  {info['name']} Yahoo 抓取失敗：{e}")
+                yrows = None
+            rows, chk = IDX.merge(key, yrows, ioff.rows(key), cal, idx_fetch, last_date)
+            if len(rows) < 150:
+                raise RuntimeError(f"資料只有 {len(rows)} 天")
+            c = np.array([r[4] for r in rows])
+            k0 = next((k for k, r in enumerate(rows) if r[0] >= idx_out), 0)
+            idx_files[key] = IDX.encode(rows, S.compute_stock(c), S.compute_bear(c), k0, info["name"])
+            chk["missing"] = [d for d in chk["missing"] if d >= px_start.isoformat()]
+            chk["status"] = "ok"
+            log(f"{info['name']}：{len(rows)} 天（官方 {chk['official_days']}、Yahoo {chk['yahoo_days']}），"
+                f"官方修正 {chk['fixed_total']} 天、補 {chk['filled_total']} 天，"
+                f"K 線圖期間缺 {len(chk['missing'])} 個交易日，最後一天 {chk['last']}"
+                + (f"；{chk['note']}" if chk.get("note") else ""))
+        except Exception as e:  # noqa: BLE001
+            prev = get_prev(f"data/idx/{key}.json")
+            chk = {"name": info["name"], "status": "reused" if prev else "none", "note": str(e)}
+            if prev:
+                idx_files[key] = prev
+            log(f"⚠️ {info['name']} 這次產生失敗（{e}），{'沿用前一版' if prev else '網頁上會顯示暫時無法取得'}")
+        idx_check[key] = chk
+    log(f"指數官方資料：本次抓 {ioff.fetched} 個月，失敗 {len(ioff.failed)} 個月")
+
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     shutil.copytree(SITE_SRC, OUT)
     os.makedirs(os.path.join(OUT, "data", "px"), exist_ok=True)
+    os.makedirs(os.path.join(OUT, "data", "idx"), exist_ok=True)
+    for key, js in idx_files.items():
+        with open(os.path.join(OUT, "data", "idx", f"{key}.json"), "w", encoding="utf-8") as fh:
+            json.dump(js, fh, ensure_ascii=False, separators=(",", ":"))
+    with open(os.path.join(OUT, "data", "index_official.json"), "w", encoding="utf-8") as fh:
+        json.dump(ioff.cache(idx_fetch), fh, separators=(",", ":"))
 
     stock_list, rows_out, flags = [], [], []
     sim_recs = {"s1": [], "lh80": [], "lh100": []}
@@ -766,6 +809,8 @@ def main():
         "bench_missing": bench_missing,
         "repairs": repairs,
         "official": {"fetched": off.fetched, "failed": off.failed, "pending": pending},
+        "index": idx_check,
+        "index_official_failed": ioff.failed,
     }
     with open(os.path.join(OUT, "data", "check.json"), "w", encoding="utf-8") as fh:
         json.dump(check, fh, ensure_ascii=False, indent=1)

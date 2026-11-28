@@ -18,6 +18,12 @@
   let sortKey = 'd', sortDir = -1;
   const pxCache = new Map();
   let chart, curPx = null, curSig = null;
+  // 大盤圖
+  const IDX_NAME = { TWII: '加權指數', TWOII: '櫃買指數' };
+  const idxCache = new Map();
+  let ichart, curIdx = null;      // curIdx：目前大盤圖的資料（已對齊個股日期）
+  let idxMode = 'auto';
+  try { idxMode = localStorage.getItem('idxMode') || 'auto'; } catch (e) {}
 
   // ---------- 格式
   const pct = (x, d = 1) => {
@@ -91,7 +97,17 @@
     $('fFrom').value = $('fFrom').min = $('fTo').min = META.sig_start;
     $('fTo').value = $('fFrom').max = $('fTo').max = META.last_date;
 
-    chart = new KChart($('chart'), { onHover: i => legend(i) });
+    // 兩張圖連動：縮放／平移時把畫面範圍同步給另一張；滑鼠位置也同步（另一張畫直線）
+    chart = new KChart($('chart'), {
+      topPad: 38,
+      onHover: i => { legend(i); ichart.setHoverIdx(i); },
+      onView: (s, r) => ichart && ichart.setView(s, r),
+    });
+    ichart = new KChart($('ichart'), {
+      volume: false, xAxis: false, topPad: 38,
+      onHover: i => { legend(i); chart.setHoverIdx(i); },
+      onView: (s, r) => chart.setView(s, r),
+    });
     bindUI();
     refresh(true);
   }
@@ -251,7 +267,20 @@
       t += dd * 86400000;
       return { t: new Date(t).toISOString().slice(0, 10), o: js.o[i], h: js.h[i], l: js.l[i], c: js.c[i], v: js.v[i] };
     });
-    const c = bars.map(b => b.c), ma = {};
+    const c = bars.map(b => b.c);
+    const px = { bars, ma: calcMA(c), idx: new Map(bars.map((b, i) => [b.t, i])) };
+    pxCache.set(code, px);
+    if (pxCache.size > 40) pxCache.delete(pxCache.keys().next().value);
+    return px;
+  }
+
+  function decodeDays(d0n, dd) {
+    let t = new Date(ymd(d0n) + 'T00:00:00Z').getTime();
+    return dd.map(x => { t += x * 86400000; return new Date(t).toISOString().slice(0, 10); });
+  }
+
+  function calcMA(c) {
+    const ma = {};
     for (const n of [5, 10, 20, 60, 120]) {
       const a = new Array(c.length).fill(null);
       let sum = 0;
@@ -262,10 +291,81 @@
       }
       ma[n] = a;
     }
-    const px = { bars, ma, idx: new Map(bars.map((b, i) => [b.t, i])) };
-    pxCache.set(code, px);
-    if (pxCache.size > 40) pxCache.delete(pxCache.keys().next().value);
-    return px;
+    return ma;
+  }
+
+  // ---------- 大盤 K 線圖
+  async function loadIdx(key) {
+    if (idxCache.has(key)) return idxCache.get(key);
+    const p = getJSON(`data/idx/${key}.json`).then(js => {
+      const ts = decodeDays(js.d0, js.dd);
+      const bars = ts.map((t, i) => ({ t, o: js.o[i], h: js.h[i], l: js.l[i], c: js.c[i] }));
+      return { bars, ma: calcMA(js.c), pos: new Map(ts.map((t, i) => [t, i])), bull: js.bull, bear: js.bear };
+    });
+    idxCache.set(key, p);
+    p.catch(() => idxCache.delete(key));
+    return p;
+  }
+
+  const idxKey = s => idxMode === 'auto' ? (s.market ? 'TWOII' : 'TWII') : idxMode;
+
+  function paintSwitch(key) {
+    document.querySelectorAll('#iSwitch button').forEach(b => {
+      b.classList.toggle('on', b.dataset.m === idxMode);
+      b.classList.toggle('eff', idxMode === 'auto' && b.dataset.m === key);
+    });
+  }
+
+  async function showIdx(s, px, si) {
+    const key = idxKey(s);
+    paintSwitch(key);
+    let ix;
+    try { ix = await loadIdx(key); } catch (e) {
+      if (curSig !== s) return;
+      curIdx = null; ichart.clear();
+      $('iLegend').innerHTML = `<span class="iname">${IDX_NAME[key]}</span><span class="muted">資料暫時無法取得</span>`;
+      $('iMA').innerHTML = '';
+      return;
+    }
+    if (curSig !== s || curPx !== px) return;
+    // 以個股的交易日為準對齊：大盤圖的第 i 根就是個股圖的第 i 根（個股停牌的日子，大盤那天不畫）
+    const map = px.bars.map(b => ix.pos.get(b.t));
+    const bars = px.bars.map((b, i) => map[i] == null ? { t: b.t, miss: true } : ix.bars[map[i]]);
+    const ma = {};
+    for (const k of [5, 10, 20, 60, 120]) ma[k] = map.map(j => j == null ? null : ix.ma[k][j]);
+    const back = new Map();
+    map.forEach((j, i) => { if (j != null) back.set(j, i); });
+    const marks = [];
+    for (const [list, side] of [[ix.bull, 'bull'], [ix.bear, 'bear']]) {
+      for (const [j, t] of list) {
+        const i = back.get(j);
+        if (i == null || t === 2) continue;           // 連續 N 天不另外標
+        marks.push({ i, k: side + (t === 0 ? 'A' : 'T') });
+      }
+    }
+    curIdx = { key, bars, ma, src: ix, map };
+    ichart.setData({ bars, ma, maColors: MA_COLORS(), marks, vline: si, maAlpha: 0.55,
+      from: Math.max(0, (si ?? px.bars.length - 1) - 60), view: { spacing: chart.spacing, right: chart.right } });
+    idxLegend(null);
+  }
+
+  function idxLegend(i) {
+    if (!curIdx) return;
+    const name = `<span class="iname">${IDX_NAME[curIdx.key]}</span>`;
+    const n = curIdx.bars.length;
+    if (i == null) { i = n - 1; while (i > 0 && curIdx.bars[i].miss) i--; }
+    const b = curIdx.bars[i];
+    if (!b || b.miss) {
+      $('iLegend').innerHTML = `${name}<b>${b ? b.t : ''}</b><span class="muted">這天沒有指數資料</span>`;
+      $('iMA').innerHTML = '';
+      return;
+    }
+    const j = curIdx.map[i], p = j > 0 ? curIdx.src.bars[j - 1].c : null;
+    const ch = p ? b.c / p - 1 : null;
+    $('iLegend').innerHTML = `${name}<b>${b.t}</b><span>開 ${num(b.o)}</span><span>高 ${num(b.h)}</span><span>低 ${num(b.l)}</span>` +
+      `<span>收 <b class="${cls(ch)}">${num(b.c)}</b> ${pctSpan(ch, 2)}</span>`;
+    $('iMA').innerHTML = [5, 10, 20, 60, 120].map(k =>
+      `<span style="color:var(--ma${k})">${k}MA ${num(curIdx.ma[k][i])}</span>`).join('');
   }
 
   async function showChart(s) {
@@ -284,6 +384,7 @@
     }
     if (curSig !== s) return;   // 使用者已經換到別檔
     curPx = px;
+    curIdx = null;
     const si = px.idx.get(s.d);
     const other = SIGS.filter(x => x.code === s.code && x !== s && filterOK(x)).map(x => px.idx.get(x.d)).filter(i => i != null);
     chart.setData({
@@ -294,9 +395,11 @@
       $('cFacts').children[1].innerHTML = `收盤 <b>${num(s.c)}</b> <span class="muted">（還原 ${num(px.bars[si].c)}）</span>`;
     }
     legend(null);
+    showIdx(s, px, si);
   }
 
   function legend(i) {
+    idxLegend(i);
     if (!curPx) return;
     const n = curPx.bars.length;
     if (i == null) i = n - 1;
@@ -335,6 +438,13 @@
     $('tbody').addEventListener('click', e => {
       const tr = e.target.closest('tr[data-i]');
       if (tr) select(+tr.dataset.i);
+    });
+    $('iSwitch').addEventListener('click', e => {
+      const b = e.target.closest('button');
+      if (!b || !curSig) return;
+      idxMode = b.dataset.m;
+      try { localStorage.setItem('idxMode', idxMode); } catch (err) {}
+      if (curPx) showIdx(curSig, curPx, curPx.idx.get(curSig.d));
     });
     $('prevBtn').onclick = () => select(sel - 1);
     $('nextBtn').onclick = () => select(sel + 1);
@@ -380,6 +490,26 @@
       if (fix.length) h += '<table><tr><th>日期</th><th>代號</th><th>公司</th><th>Yahoo 當日漲跌</th><th>官方當日漲跌</th><th>修正方式</th></tr>' +
         fix.slice(0, 100).map(x => `<tr><td>${x.date}</td><td>${x.code}</td><td>${esc(x.name)}</td><td>${pct(x.yahoo)}</td><td>${pct(x.official)}</td><td class="muted">${x.how || ''}</td></tr>`).join('') + '</table>';
       h += '<p class="muted">修正方式：「修正單日價格」＝只有那天 Yahoo 打錯（隔天就恢復）；「調整之前的還原價」＝從那天起 Yahoo 整段價格差一個比例（例如減資、配股沒調整好），所以把之前的還原價整段等比例調整，就像處理除權息一樣。</p>';
+    }
+    if (c.index) {
+      h += '<p><b>大盤指數（上方大盤圖）：</b>以證交所、櫃買中心的官方每月歷史行情為主，Yahoo 補官方還沒抓到的日子。</p><ul>';
+      for (const k of ['TWII', 'TWOII']) {
+        const x = c.index[k];
+        if (!x) continue;
+        if (x.status !== 'ok') {
+          h += `<li>${esc(x.name)}：這次產生失敗（${esc(x.note || '')}），${x.status === 'reused' ? '沿用前一版資料' : '網頁上暫時無法顯示'}。</li>`;
+          continue;
+        }
+        h += `<li>${esc(x.name)}：資料到 ${x.last}；官方 ${x.official_days.toLocaleString()} 天、Yahoo ${x.yahoo_days.toLocaleString()} 天。` +
+          `Yahoo 收盤和官方差超過 0.3% 改用官方 ${x.fixed_total} 天${x.fixed.length ? '（' + x.fixed.slice(-10).map(f => `${f.date} Yahoo ${f.yahoo} → 官方 ${f.official}`).join('、') + '）' : ''}；` +
+          `Yahoo 缺、用官方補 ${x.filled_total} 天${x.filled.length ? '（' + x.filled.slice(-10).join('、') + '）' : ''}；` +
+          `K 線圖期間缺少的交易日 ${x.missing.length} 天${x.missing.length ? '（' + x.missing.slice(-15).join('、') + '）' : ''}` +
+          (x.big.length ? `；單日漲跌超過 8%：${x.big.map(b => `${b.date} ${pct(b.ret)}`).join('、')}` : '') +
+          (x.note ? `；<b>${esc(x.note)}</b>` : '') + '。</li>';
+      }
+      h += '</ul>';
+      if (c.index_official_failed && c.index_official_failed.length)
+        h += `<p class="muted">指數官方資料這次抓失敗的月份：${c.index_official_failed.join('、')}（下次會再試）</p>`;
     }
     if (c.official && c.official.pending && c.official.pending.length)
       h += `<p>還有 ${c.official.pending.length} 個日子的官方資料這次沒抓完，下次更新會繼續。</p>`;

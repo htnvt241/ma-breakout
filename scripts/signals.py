@@ -54,8 +54,30 @@ def compute_stock(close_adj):
         cond2 = c > pmax
         cond3 = (s5 > 0) & (s10 > 0) & (s20 > 0) & (s5 > s10) & (s5 > s20)
     sig = cond1 & cond2 & cond3          # NaN 比較一律為 False，資料不足的日子不會出訊號
+    typ, streak = classify(sig)
+    return {"sig": sig, "type": typ, "streak": streak, "ma": ma,
+            "s5": s5, "s10": s10, "s20": s20}
 
-    n = len(c)
+
+def compute_bear(close):
+    """空方（反向）均線發散跌破，只用在大盤 K 線圖。規則是多方的完全鏡像：
+    20MA < 60MA < 120MA；收盤跌破前 10 日最低收盤；5、10、20MA 的 5 日變化都 < 0，且 5MA 下降最多。"""
+    c = np.asarray(close, dtype=float)
+    ma = {n: moving_average(c, n) for n in MA_LIST}
+    s5, s10, s20 = (shift_ratio(ma[n], SLOPE_K) for n in (5, 10, 20))
+    pmin = -prior_max(-c, BREAK_N)
+    with np.errstate(invalid="ignore"):
+        cond1 = (ma[20] < ma[60]) & (ma[60] < ma[120])
+        cond2 = c < pmin
+        cond3 = (s5 < 0) & (s10 < 0) & (s20 < 0) & (s5 < s10) & (s5 < s20)
+    sig = cond1 & cond2 & cond3
+    typ, streak = classify(sig)
+    return {"sig": sig, "type": typ, "streak": streak}
+
+
+def classify(sig):
+    """首次／再次／連續 N 天（多方、空方共用）。"""
+    n = len(sig)
     streak = np.zeros(n, dtype=int)
     typ = np.full(n, -1, dtype=int)
     last_sig = -10 ** 9
@@ -70,8 +92,7 @@ def compute_stock(close_adj):
         else:
             typ[t] = TYPE_FIRST
         last_sig = t
-    return {"sig": sig, "type": typ, "streak": streak, "ma": ma,
-            "s5": s5, "s10": s10, "s20": s20}
+    return typ, streak
 
 
 def forward_stats(c, t):

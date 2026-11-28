@@ -1,14 +1,14 @@
 :root {
   --bg: #0b0d10; --panel: #12151a; --panel2: #171b21; --border: #262b33; --grid: #1c2027;
   --text: #e7e9ec; --muted: #8b929c; --cross: #c9ced6; --accent: #4a8df0;
-  --up: #f0504c; --down: #2cb36b; --signal: #ffe100;
+  --up: #f0504c; --down: #2cb36b; --signal: #ffe100; --signal-bear: #39ff14; --signal-bear-edge: #06210a;
   --ma5: #b38cff; --ma10: #f2a93b; --ma20: #ff6fa3; --ma60: #4cc76b; --ma120: #6f7dff;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 [data-theme="light"] {
   --bg: #f6f7f9; --panel: #ffffff; --panel2: #f1f3f6; --border: #dde1e7; --grid: #eef0f3;
   --text: #1d2228; --muted: #6b7380; --cross: #3a4048; --accent: #2f6fdb;
-  --up: #e0302b; --down: #13995a; --signal: #e0a800;
+  --up: #e0302b; --down: #13995a; --signal: #e0a800; --signal-bear: #1fc40a; --signal-bear-edge: #0b3d05;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -52,14 +52,36 @@ input[type=number] { width: 64px; }
 .nav { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; font-size: 12.5px; }
 .chart-head { background: var(--panel); border: 1px solid var(--border); border-bottom: 0;
   border-radius: 10px 10px 0 0; padding: 12px 14px 4px; }
-.chart-head .title { display: flex; justify-content: space-between; align-items: baseline; }
-.chart-head .title b { font-size: 19px; }
-.chart-head .title span { font-size: 12px; }
-.facts { min-height: 22px; font-size: 12.5px; margin: 6px 0 8px; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.chart-head { padding: 10px 14px 6px; }
+.chart-head .title { display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap; }
+.chart-head .title b { font-size: 19px; white-space: nowrap; }
+.chart-head .title .tag { font-size: 12px; margin-left: auto; white-space: nowrap; }
+.facts { font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
 .facts b { font-weight: 600; }
-.legend { font-size: 12px; min-height: 18px; display: flex; flex-wrap: wrap; gap: 0 12px; }
-.chart { height: 460px; background: var(--panel); border: 1px solid var(--border); border-top: 0; border-bottom: 0; position: relative; }
-.chart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
+/* 兩張圖（大盤、個股）的高度跟著螢幕高度調整，筆電上也能同時看到 */
+.panel { position: relative; background: var(--panel); border: 1px solid var(--border); border-top: 0; border-bottom: 0; }
+.ipanel { border-bottom: 1px dashed var(--border); }
+.ichart { height: clamp(130px, 20vh, 210px); }
+.chart { height: clamp(300px, calc(80vh - 210px), 580px); }
+.ichart canvas, .chart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
+/* 浮在圖內左上角的開高低收、均線數值（不佔高度，也不擋滑鼠） */
+.ov { position: absolute; left: 10px; top: 4px; right: 210px; pointer-events: none; font-size: 12px; line-height: 16px;
+  text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel); }
+.ov > div { display: flex; flex-wrap: wrap; gap: 0 12px; white-space: nowrap; overflow: hidden; height: 16px; }
+.ov .iname { font-weight: 600; }
+.iswitch { position: absolute; right: 72px; top: 4px; display: flex; }
+.iswitch button { width: 46px; padding: 1px 0; font-size: 12px; border-radius: 0; background: var(--panel2); color: var(--muted); }
+.iswitch button:first-child { border-radius: 6px 0 0 6px; }
+.iswitch button:last-child { border-radius: 0 6px 6px 0; }
+.iswitch button + button { margin-left: -1px; }
+.iswitch button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.iswitch button.eff { color: var(--text); border-color: var(--accent); position: relative; z-index: 1; }
+.bearc { color: var(--signal-bear); -webkit-text-stroke: .6px var(--signal-bear-edge); }
+.help { position: relative; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
+.help .tip { display: none; position: absolute; bottom: 140%; right: 0; width: 460px; max-width: 80vw; z-index: 5;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
+  font-size: 12.5px; line-height: 1.6; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.help:hover .tip, .help:focus .tip { display: block; }
 .chart-foot { background: var(--panel); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 10px 10px;
   padding: 8px 14px 12px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .ln { display: inline-block; width: 16px; height: 2px; vertical-align: middle; margin-right: 5px; }

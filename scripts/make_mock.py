@@ -47,6 +47,35 @@ def write(sym, ds, c, div_every=250):
 
 
 write("0050.TW", days, walk(len(days), 0.0004, 0.01))
+
+# 大盤指數：Yahoo（故意少一天、錯一天）＋官方最近 4 個月（證交所新格式、櫃買舊格式）
+os.makedirs(os.path.join(out, "official_idx"), exist_ok=True)
+for sym, key, base in (("%5ETWII", "TWII", 18000), ("%5ETWOII", "TWOII", 220)):
+    c = walk(len(days), 0.0003, 0.011) / 50 * base
+    # 做一段明顯的下跌，讓空方訊號出現
+    c[-260:-200] *= np.linspace(1, 0.78, 60)
+    c[-200:] *= 0.78
+    o = c * (1 + rng.normal(0, 0.004, len(c)))
+    h = np.maximum(o, c) * (1 + np.abs(rng.normal(0, 0.004, len(c))))
+    l = np.minimum(o, c) * (1 - np.abs(rng.normal(0, 0.004, len(c))))
+    rows = [[days[i], round(o[i], 2), round(h[i], 2), round(l[i], 2), round(c[i], 2), round(c[i], 2), 0]
+            for i in range(len(days))]
+    off_rows = {d: r for d, r in ((r[0], r) for r in rows)}
+    y_rows = [r[:] for r in rows if r[0] != days[-15]]          # Yahoo 少一天
+    for r in y_rows:
+        if r[0] == days[-30]:
+            r[1:6] = [round(v * 1.05, 2) for v in r[1:6]]     # Yahoo 錯一天
+    with open(os.path.join(out, "px", sym + ".json"), "w") as fh:
+        json.dump(y_rows, fh)
+    for ym in sorted({d[:7] for d in days})[-4:]:
+        mrows = [off_rows[d] for d in days if d[:7] == ym]
+        if key == "TWII":
+            js = {"stat": "OK", "fields": ["日期", "開盤指數", "最高指數", "最低指數", "收盤指數"],
+                  "data": [[f"{int(r[0][:4]) - 1911}/{r[0][5:7]}/{r[0][8:]}"] + [f"{v:,.2f}" for v in r[1:5]] for r in mrows]}
+        else:
+            js = {"aaData": [[f"{int(r[0][:4]) - 1911}/{r[0][5:7]}/{r[0][8:]}"] + [f"{v:.2f}" for v in r[1:5]] + ["0"] for r in mrows]}
+        with open(os.path.join(out, "official_idx", f"{key}_{ym}.json"), "w", encoding="utf-8") as fh:
+            json.dump(js, fh, ensure_ascii=False)
 stocks = []
 for i in range(300):
     code = str(1101 + i * 7)

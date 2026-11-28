@@ -29,12 +29,19 @@
       <span class="muted mono" id="navPos"></span>
     </div>
     <div class="chart-head">
-      <div class="title"><b id="cTitle"></b><span class="muted" id="cTag"></span></div>
-      <div class="facts mono" id="cFacts"></div>
-      <div class="legend mono" id="cLegend"></div>
-      <div class="legend mono" id="cMA"></div>
+      <div class="title"><b id="cTitle"></b><span class="facts mono" id="cFacts"></span><span class="muted tag" id="cTag"></span></div>
     </div>
-    <div id="chart" class="chart"></div>
+    <div class="panel ipanel">
+      <div id="ichart" class="ichart"></div>
+      <div class="ov mono"><div id="iLegend"></div><div id="iMA"></div></div>
+      <div class="iswitch" id="iSwitch">
+        <button data-m="auto" title="跟著個股：上市股看加權指數、上櫃股看櫃買指數">自動</button><button data-m="TWII">加權</button><button data-m="TWOII">櫃買</button>
+      </div>
+    </div>
+    <div class="panel cpanel">
+      <div id="chart" class="chart"></div>
+      <div class="ov mono"><div id="cLegend"></div><div id="cMA"></div></div>
+    </div>
     <div class="chart-foot">
       <span><i class="ln" style="background:var(--ma5)"></i>5MA</span>
       <span><i class="ln" style="background:var(--ma10)"></i>10MA</span>
@@ -42,10 +49,13 @@
       <span><i class="ln" style="background:var(--ma60)"></i>60MA</span>
       <span><i class="ln" style="background:var(--ma120)"></i>120MA</span>
       <span><b class="sigc">▲</b> 選取的訊號日</span>
-      <span><span class="sigc" style="font-size:10px">▲</span> <span class="muted">同一檔的其他訊號日</span></span>
-      <span class="muted">下方柱狀：成交量（張）</span>
-      <span class="muted">虛線：選取訊號日的收盤價</span>
-      <span class="muted">滾輪縮放、拖曳平移、雙擊還原；K 線為還原權值</span>
+      <span><span class="sigc" style="font-size:10px">▲</span> <span class="muted">其他訊號日</span></span>
+      <span><b class="bearc">▼</b> <span class="muted">大盤空方訊號</span></span>
+      <span class="help" tabindex="0">說明 ?<span class="tip">
+        <b>個股圖</b>：K 線為還原權值；下方柱狀是成交量（張）；水平虛線是選取訊號日的收盤價。<br>
+        <b>大盤圖</b>：黃色＝大盤出現均線發散突破（多方）；螢光綠＝反向的均線發散跌破（空方：20MA &lt; 60MA &lt; 120MA、收盤跌破前 10 日最低收盤、5／10／20MA 都下彎且 5MA 下彎最快）。箭頭＝首次，小三角＝再次（連續天數不另外標）。黃色直虛線＝個股選取的訊號日。<br>
+        <b>操作</b>：滾輪縮放、拖曳平移、雙擊還原，兩張圖會一起動。
+      </span></span>
     </div>
   </section>
 
@@ -83,7 +93,7 @@
     <p>資料保留 5 年（每月滾動，最早不早於 2022-01-01）。股票池只含目前仍上市櫃的股票，期間內已下市的股票不在內，報酬統計可能略為偏高。</p>
     <details id="checkBox"><summary>資料檢查</summary><div id="checkBody">載入中…</div></details>
     <hr>
-    <p>資料來源：Yahoo Finance（還原權值）、臺灣證券交易所 ISIN 公開資料（股票清單、產業別）。僅供研究討論，非投資建議。</p>
+    <p>資料來源：Yahoo Finance（還原權值）、臺灣證券交易所 ISIN 公開資料（股票清單、產業別）；大盤指數以證交所、櫃買中心官方歷史行情為主、Yahoo 補充。僅供研究討論，非投資建議。</p>
   </section>
 </div>
 <script src="chart.js"></script>
