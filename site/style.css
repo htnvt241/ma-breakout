@@ -53,16 +53,18 @@ input[type=number] { width: 64px; }
 .chart-head { background: var(--panel); border: 1px solid var(--border); border-bottom: 0;
   border-radius: 10px 10px 0 0; padding: 12px 14px 4px; }
 .chart-head { padding: 10px 14px 6px; }
-.chart-head .title { display: flex; align-items: baseline; gap: 6px 18px; flex-wrap: wrap; }
-.chart-head .title b { font-size: 19px; white-space: nowrap; }
-.chart-head .title .tag { font-size: 12px; margin-left: auto; white-space: nowrap; }
+.chart-head .title { display: flex; align-items: baseline; gap: 6px 18px; }
+.chart-head #cTitle { font-size: 19px; white-space: nowrap; }
+.chart-head .title .facts { flex: 1; min-width: 0; }
+.chart-head .title .tag { font-size: 12px; white-space: nowrap; }
 .facts { font-size: 12.5px; display: flex; flex-wrap: wrap; gap: 2px 14px; align-items: baseline; }
 .facts b { font-weight: 600; }
 /* 兩張圖（大盤、個股）的高度跟著螢幕高度調整，筆電上也能同時看到 */
 .panel { position: relative; background: var(--panel); border: 1px solid var(--border); border-top: 0; border-bottom: 0; }
 .ipanel { border-bottom: 1px dashed var(--border); }
-.ichart { height: clamp(130px, 20vh, 210px); }
-.chart { height: clamp(300px, calc(80vh - 210px), 580px); }
+/* 標題列＋大盤圖＋個股圖＋圖例剛好一個畫面高：扣掉標題列與圖例約 92px，剩下的大盤 36%、個股（含成交量）64% */
+.ichart { height: max(170px, calc((100vh - 92px) * 0.36)); }
+.chart { height: max(320px, calc((100vh - 92px) * 0.64)); }
 .ichart canvas, .chart canvas { display: block; cursor: crosshair; touch-action: pan-y; }
 /* 浮在圖內左上角的開高低收、均線數值（不佔高度，也不擋滑鼠） */
 .ov { position: absolute; left: 10px; top: 4px; right: 210px; pointer-events: none; font-size: 12px; line-height: 16px;
