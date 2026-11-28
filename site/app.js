@@ -547,6 +547,8 @@
       if (c.index_official_failed && c.index_official_failed.length)
         h += `<p class="muted">指數官方資料這次抓失敗的月份：${c.index_official_failed.join('、')}（下次會再試）</p>`;
     }
+    if (c.rs) h += `<p><b>RS 評級：</b>最新一天 ${c.rs.last_count.toLocaleString()} 檔有評級（上市櫃未滿 240 個交易日的沒有）。` +
+      `自我檢查：用另一種算法獨立重算最新一天 ${(c.rs.check_n || 0).toLocaleString()} 檔的分數，排名順序不一致 <b>${c.rs.check_bad ?? '—'}</b> 處（應該是 0）。</p>`;
     if (c.official && c.official.pending && c.official.pending.length)
       h += `<p>還有 ${c.official.pending.length} 個日子的官方資料這次沒抓完，下次更新會繼續。</p>`;
     if (c.bench_missing && c.bench_missing.length) h += `<p>0050（大盤對照）在 Yahoo 缺少的交易日：${c.bench_missing.join('、')}（這幾天開始或結束的訊號，同期 0050 欄位會空白）</p>`;

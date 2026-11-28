@@ -73,3 +73,22 @@ def compute(data, stocks, cal, start):
         col = rating[:, j]
         out[code] = {cal[t]: int(col[t]) for t in np.nonzero(col)[0]}
     return out, counts
+
+
+def self_check(data, cal, rs_map, listed):
+    """獨立驗算最新一天：只取最近 241 個交易日都有成交的股票，直接用自己的價格算分數，
+    檢查「分數比較高的評級不會比較低」。回傳 (檢查檔數, 順序不一致的檔數)。"""
+    last = cal[-1]
+    want = cal[-241:]
+    sc = {}
+    for code, rows in data.items():
+        if len(rows) <= 241 or rows[-1][0] != last or rows[-241][0] < listed.get(code, ""):
+            continue
+        if [r[0] for r in rows[-241:]] != want:
+            continue
+        a = [r[5] for r in rows]
+        sc[code] = sum(w * (a[-1] / a[-1 - n] - 1) for w, n in zip(WEIGHTS, PERIODS))
+    order = sorted(sc, key=lambda c: sc[c])
+    got = [rs_map.get(c, {}).get(last, 0) for c in order]
+    bad = sum(1 for x, y in zip(got, got[1:]) if x > y)
+    return len(order), bad

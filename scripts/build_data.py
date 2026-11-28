@@ -649,6 +649,13 @@ def main():
     rs_map, rs_counts = RS.compute(data, stocks, cal, px_start.isoformat())
     rs_last = rs_counts.get(last_date, 0)
     log(f"RS 評級：{len(rs_counts)} 天，最新一天 {rs_last} 檔有評級（{time.time() - t_rs:.0f} 秒）")
+    rs_chk_n, rs_chk_bad = RS.self_check(data, cal, rs_map, {s[0]: (s[4] if len(s) > 4 else "") for s in stocks})
+    log(f"RS 自我檢查（最新一天獨立重算 {rs_chk_n} 檔）：順序不一致 {rs_chk_bad} 處")
+    lastv = [m.get(last_date) for m in rs_map.values() if m.get(last_date)]
+    log("RS 最新一天分布（1-10,11-20,...,91-99）：" + str([sum(1 for v in lastv if min(9, (v - 1) // 10) == k) for k in range(10)]))
+    nm = {s[0]: s[1] for s in stocks}
+    log("RS 抽查：" + "、".join(f"{c} {nm.get(c, '')} {rs_map.get(c, {}).get(last_date, '—')}"
+                               for c in ("2330", "2317", "2454", "2412", "2308", "3029", "1101", "2603")))
 
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
@@ -827,7 +834,7 @@ def main():
         "repairs": repairs,
         "official": {"fetched": off.fetched, "failed": off.failed, "pending": pending},
         "index": idx_check,
-        "rs": {"last_count": rs_last, "days": len(rs_counts), "min_count": min(rs_counts.values()) if rs_counts else 0},
+        "rs": {"check_n": rs_chk_n, "check_bad": rs_chk_bad, "last_count": rs_last, "days": len(rs_counts), "min_count": min(rs_counts.values()) if rs_counts else 0},
         "index_official_failed": ioff.failed,
     }
     with open(os.path.join(OUT, "data", "check.json"), "w", encoding="utf-8") as fh:
