@@ -84,9 +84,13 @@ input[type=number] { width: 64px; }
 .iswitch button.eff { color: var(--text); border-color: var(--accent); position: relative; z-index: 1; }
 .bearc { color: var(--signal-bear); -webkit-text-stroke: .6px var(--signal-bear-edge); }
 .help { position: relative; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
-.help .tip { display: none; position: absolute; bottom: 140%; right: 0; width: 460px; max-width: 80vw; z-index: 5;
+.help .tip { display: none; position: absolute; bottom: 140%; right: 0; width: 560px; max-width: 80vw; z-index: 5;
   background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
   font-size: 12.5px; line-height: 1.6; box-shadow: 0 6px 20px rgba(0,0,0,.35); }
+.help .tip .hl { display: block; margin: 6px 0 2px; padding: 6px 8px; border-left: 3px solid var(--signal);
+  background: color-mix(in srgb, var(--signal) 10%, transparent); color: var(--signal); }
+.help .tip .hl b { color: var(--signal); }
+[data-theme="light"] .help .tip .hl, [data-theme="light"] .help .tip .hl b { color: #7a4f00; }
 .help:hover .tip, .help:focus .tip { display: block; }
 .chart-foot { background: var(--panel); border: 1px solid var(--border); border-top: 0; border-radius: 0 0 10px 10px;
   padding: 8px 14px 12px; font-size: 12px; display: flex; flex-wrap: wrap; gap: 4px 18px; }
