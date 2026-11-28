@@ -7,6 +7,11 @@ on:
     - cron: "23 8 * * 1-5"    # 台灣 16:23（備援，也能接到 Yahoo 較晚修正的資料）
     - cron: "41 10 * * 1-5"   # 台灣 18:41（備援）
   workflow_dispatch:           # 也可以在 GitHub 網頁上手動按「Run workflow」
+    inputs:
+      rs_study:
+        description: "順便跑 RS 公式比較研究（只寫在執行紀錄，不影響網站）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -35,6 +40,7 @@ jobs:
         id: build
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
+          RS_STUDY: ${{ inputs.rs_study }}
         run: python scripts/build_data.py
       - uses: actions/configure-pages@v5
         if: steps.build.outputs.skip != 'true'

@@ -645,6 +645,13 @@ def main():
 
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
+    if os.environ.get("RS_STUDY") == "true":   # 手動觸發的一次性研究，不影響網站內容
+        try:
+            import rs_study
+            rs_study.run(data, stocks, cal, bench_adj, log)
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            log(f"RS 研究失敗：{e}\n{traceback.format_exc()}")
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     shutil.copytree(SITE_SRC, OUT)
