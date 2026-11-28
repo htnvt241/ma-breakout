@@ -24,7 +24,7 @@ INDEXES = {
     "TWII": {"name": "加權指數", "yahoo": "%5ETWII"},
     "TWOII": {"name": "櫃買指數", "yahoo": "%5ETWOII"},
 }
-MAX_MONTHS = 30          # 每次每個指數最多抓幾個月的官方資料
+MAX_MONTHS = 100         # 每次每個指數最多抓幾個月的官方資料（第一次約 90 個月，之後每次只抓最近 2 個月）
 CACHE_VERSION = 1
 
 
