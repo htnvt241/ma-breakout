@@ -361,7 +361,7 @@
     const d = curIdx.src.bearAt.get(j);
     if (d) {
       const why = d[2] === 0 ? '（均線排列）' : d[2] === 1 ? '（跌深 12%）' : '';
-      out += `<span class="bearc">▼ 空方訊號・${kind(d)}${why}</span>`;
+      out += `<span class="sigd">▼ 空方訊號・${kind(d)}${why}</span>`;
     }
     return out;
   }
