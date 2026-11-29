@@ -59,20 +59,35 @@ def compute_stock(close_adj):
             "s5": s5, "s10": s10, "s20": s20}
 
 
+BEAR_DEEP_N = 60      # 空方「跌深」：近 60 個交易日（含當天）的最高收盤
+BEAR_DEEP_PCT = 0.12  # 收盤比那個最高收盤低 12% 以上
+REASON_MA, REASON_DEEP = 0, 1   # 空方訊號成立的原因：均線排列／跌深
+
+
 def compute_bear(close):
-    """空方（反向）均線發散跌破，只用在大盤 K 線圖。規則是多方的完全鏡像：
-    20MA < 60MA < 120MA；收盤跌破前 10 日最低收盤；5、10、20MA 的 5 日變化都 < 0，且 5MA 下降最多。"""
+    """空方（反向）均線發散跌破，只用在大盤 K 線圖。
+    1. 均線排列「二選一」：(a) 20MA < 60MA < 120MA，或 (b) 收盤 ≤ 近 60 個交易日（含當天）最高收盤 × 0.88（跌深 12%）
+       （(b) 是 2026-11 加的：急漲後急跌時長均線來不及轉向，原規則會整段漏掉；評估見 README）
+    2. 收盤跌破前 10 日最低收盤
+    3. 5、10、20MA 的 5 日變化都 < 0，且 5MA 下降最多
+    reason：每個訊號日成立的原因（(a) 成立就算「均線排列」，只有 (b) 成立才算「跌深」）。"""
     c = np.asarray(close, dtype=float)
     ma = {n: moving_average(c, n) for n in MA_LIST}
     s5, s10, s20 = (shift_ratio(ma[n], SLOPE_K) for n in (5, 10, 20))
     pmin = -prior_max(-c, BREAK_N)
+    hi = np.full(len(c), np.nan)          # 近 60 個交易日（含當天）的最高收盤；不足 60 天為 NaN
+    if len(c) >= BEAR_DEEP_N:
+        from numpy.lib.stride_tricks import sliding_window_view
+        hi[BEAR_DEEP_N - 1:] = sliding_window_view(c, BEAR_DEEP_N).max(axis=1)
     with np.errstate(invalid="ignore"):
-        cond1 = (ma[20] < ma[60]) & (ma[60] < ma[120])
+        cond1a = (ma[20] < ma[60]) & (ma[60] < ma[120])
+        cond1b = (c <= hi * (1 - BEAR_DEEP_PCT)) & ~np.isnan(ma[120])   # 和 (a) 一樣要有 120 天資料才算
         cond2 = c < pmin
         cond3 = (s5 < 0) & (s10 < 0) & (s20 < 0) & (s5 < s10) & (s5 < s20)
-    sig = cond1 & cond2 & cond3
+    sig = (cond1a | cond1b) & cond2 & cond3
     typ, streak = classify(sig)
-    return {"sig": sig, "type": typ, "streak": streak}
+    reason = np.where(cond1a, REASON_MA, REASON_DEEP)
+    return {"sig": sig, "type": typ, "streak": streak, "reason": reason}
 
 
 def classify(sig):

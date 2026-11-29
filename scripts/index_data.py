@@ -212,14 +212,21 @@ def merge(key, yahoo_rows, official, cal, start, last_date):
 
 
 def encode(rows, bull, bear, k0, name):
-    """網頁用的指數檔：d0/dd 同個股 K 線檔；bull/bear＝[[第幾筆, 類型, 連續天數], ...]。"""
+    """網頁用的指數檔：d0/dd 同個股 K 線檔；bull/bear＝[[第幾筆, 類型, 連續天數(, 原因)], ...]。
+    空方多一欄「原因」：0＝均線排列成立、1＝只靠跌深 12% 成立（見 signals.compute_bear）。"""
     from datetime import date as _d
     rows = rows[k0:]
     ds = [_d.fromisoformat(r[0]) for r in rows]
 
     def sig(res):
-        return [[int(t - k0), int(res["type"][t]), int(res["streak"][t])]
-                for t in range(k0, k0 + len(rows)) if res["sig"][t]]
+        out = []
+        for t in range(k0, k0 + len(rows)):
+            if res["sig"][t]:
+                e = [int(t - k0), int(res["type"][t]), int(res["streak"][t])]
+                if "reason" in res:
+                    e.append(int(res["reason"][t]))
+                out.append(e)
+        return out
     return {
         "name": name,
         "d0": int(rows[0][0].replace("-", "")),

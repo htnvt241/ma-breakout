@@ -300,7 +300,10 @@
     const p = getJSON(`data/idx/${key}.json`).then(js => {
       const ts = decodeDays(js.d0, js.dd);
       const bars = ts.map((t, i) => ({ t, o: js.o[i], h: js.h[i], l: js.l[i], c: js.c[i] }));
-      return { bars, ma: calcMA(js.c), pos: new Map(ts.map((t, i) => [t, i])), bull: js.bull, bear: js.bear };
+      // 每天的訊號（給左上角文字用）：第幾筆 → [類型, 連續天數, 原因]
+      const sigAt = list => new Map((list || []).map(([j, t, n, r]) => [j, [t, n, r]]));
+      return { bars, ma: calcMA(js.c), pos: new Map(ts.map((t, i) => [t, i])), bull: js.bull, bear: js.bear,
+        bullAt: sigAt(js.bull), bearAt: sigAt(js.bear) };
     });
     idxCache.set(key, p);
     p.catch(() => idxCache.delete(key));
@@ -349,6 +352,20 @@
     idxLegend(null);
   }
 
+  // 大盤這天有訊號就在左上角加一段文字；空方會註明靠哪一條成立（均線排列／跌深 12%）
+  function idxSigText(j) {
+    const kind = ([t, n]) => t === 0 ? '首次' : t === 1 ? '再次' : `連續 ${n} 天`;
+    let out = '';
+    const u = curIdx.src.bullAt.get(j);
+    if (u) out += `<span class="sigu">▲ 多方訊號・${kind(u)}</span>`;
+    const d = curIdx.src.bearAt.get(j);
+    if (d) {
+      const why = d[2] === 0 ? '（均線排列）' : d[2] === 1 ? '（跌深 12%）' : '';
+      out += `<span class="bearc">▼ 空方訊號・${kind(d)}${why}</span>`;
+    }
+    return out;
+  }
+
   function idxLegend(i) {
     if (!curIdx) return;
     const name = `<span class="iname">${IDX_NAME[curIdx.key]}</span>`;
@@ -363,7 +380,7 @@
     const j = curIdx.map[i], p = j > 0 ? curIdx.src.bars[j - 1].c : null;
     const ch = p ? b.c / p - 1 : null;
     $('iLegend').innerHTML = `${name}<b>${b.t}</b><span>開 ${num(b.o)}</span><span>高 ${num(b.h)}</span><span>低 ${num(b.l)}</span>` +
-      `<span>收 <b class="${cls(ch)}">${num(b.c)}</b> ${pctSpan(ch, 2)}</span>`;
+      `<span>收 <b class="${cls(ch)}">${num(b.c)}</b> ${pctSpan(ch, 2)}</span>` + idxSigText(j);
     $('iMA').innerHTML = [5, 10, 20, 60, 120].map(k =>
       `<span style="color:var(--ma${k})">${k}MA ${num(curIdx.ma[k][i])}</span>`).join('');
   }

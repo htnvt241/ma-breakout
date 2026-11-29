@@ -83,6 +83,7 @@ input[type=number] { width: 64px; }
 .iswitch button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 .iswitch button.eff { color: var(--text); border-color: var(--accent); position: relative; z-index: 1; }
 .bearc { color: var(--signal-bear); -webkit-text-stroke: .6px var(--signal-bear-edge); }
+.sigu { color: var(--signal); font-weight: 600; }
 .help { position: relative; color: var(--muted); cursor: help; border-bottom: 1px dotted var(--muted); }
 .help .tip { display: none; position: absolute; bottom: 140%; right: 0; width: 560px; max-width: 80vw; z-index: 5;
   background: var(--panel2); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px;
