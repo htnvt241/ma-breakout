@@ -22,8 +22,7 @@
 
 ## 提醒
 
-- GitHub 權杖若有到期日，到期前要換新，並更新 cron-job.org 兩個排程的 Authorization。
-- 權杖到期日：（尚未記錄，查到後填在這裡）
+- GitHub 權杖（名稱 ma-breakout-cron）：**沒有設到期日**（2026-12-04 在 GitHub 權杖設定頁確認）。之後如果換成有到期日的權杖，要把日期記在這裡，到期前換新並更新 cron-job.org 兩個排程的 Authorization。
 
 ## 已知限制
 

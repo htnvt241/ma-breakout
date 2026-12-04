@@ -159,7 +159,7 @@
   - 呼叫的網址：`POST https://api.github.com/repos/htnvt241/ma-breakout/actions/workflows/build.yml/dispatches`，內容 `{"ref":"main"}`。
   - 標頭：`Authorization: Bearer <權杖>`、`Accept: application/vnd.github+json`。
   - 權杖用 GitHub 的「Fine-grained」權杖，只開這個 repo 的 **Actions：Read and write** 權限，所以就算外洩也只能觸發更新，不能改程式或資料。
-  - 權杖有到期日，到期後 cron-job.org 會呼叫失敗（GitHub 回 401），網站就只能靠下面的備援排程。到期前要在 GitHub 重新產生權杖，並更新 cron-job.org **兩個**排程的 Authorization 標頭。到期日記在 `STATUS.md`。
+  - 目前的權杖名稱是 `ma-breakout-cron`，**沒有設到期日**。如果之後換成有到期日的權杖：到期後 cron-job.org 會呼叫失敗（GitHub 回 401），網站就只能靠下面的備援排程，所以到期前要在 GitHub 重新產生權杖，並更新 cron-job.org **兩個**排程的 Authorization 標頭。權杖狀態記在 `STATUS.md`。
   - 在 Actions 頁面，這種執行的觸發方式顯示為 `workflow_dispatch`。
 - **備援：GitHub 自己的排程**，每個交易日台灣時間 14:47、16:23、18:41。GitHub 的排程常延遲好幾個小時（曾延遲 8～12 小時），所以只當備援。顯示為 `schedule`。
 - **手動**：在 Actions 頁面按「Run workflow」（可以順便勾選跑 RS 公式比較研究）。
