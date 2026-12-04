@@ -192,6 +192,7 @@ GitHub Actions（`.github/workflows/build.yml`）每個交易日台灣時間 14:
 
 | 路徑 | 說明 |
 |---|---|
+| `STATUS.md` | 目前狀態與待辦（提醒事項、已知限制、先不做的功能） |
 | `scripts/signals.py` | 訊號規則與報酬計算 |
 | `scripts/build_data.py` | 抓資料、安全檢查、產生網站 |
 | `scripts/rs.py` | RS 評級（每天算好存進 K 線檔） |
