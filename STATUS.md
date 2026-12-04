@@ -22,8 +22,8 @@
 
 ## 提醒
 
-- GitHub 權杖若有到期日，到期前要換新，並更新 cron-job.org 兩個排程的 Authorization（到期日請到 GitHub 的權杖設定頁查看，最好記在這裡）。
-- README 的「自動更新與安全機制」一段還只寫 GitHub 排程，沒有寫 cron-job.org 的觸發方式，之後可以補上。
+- GitHub 權杖若有到期日，到期前要換新，並更新 cron-job.org 兩個排程的 Authorization。
+- 權杖到期日：（尚未記錄，查到後填在這裡）
 
 ## 已知限制
 
