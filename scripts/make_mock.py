@@ -96,6 +96,21 @@ for i in range(300):
         continue
     write(code + (".TWO" if market else ".TW"), ds, c)
 
+# 產業輪動用的假主題名單（含一檔沒有價格的、一檔名稱不同的，資料檢查要抓到）
+tnames = "3D感測 5G手機 IC載板 散熱零組件 晶圓代工 CoWoS概念 矽光概念 BBU概念 人形機器人 生成式AI 貨櫃航運 金控 房地產 飯店 不鏽鋼 PC概念 記憶體模組 被動元件(C/R) 軍工概念 量子電腦".split()
+with open(os.path.join(out, "themes.csv"), "w", encoding="utf-8") as fh:
+    fh.write("主題,XQ代碼,代號,名稱,取得日期\n")
+    for k, t in enumerate(tnames):
+        size = [2, 3, 5, 8, 12, 20, 25][k % 7]
+        pick = rng.choice(299, size=size, replace=False)
+        for i in pick:
+            nm = stocks[i][1] + ("-創" if k == 3 and i == pick[0] else "")
+            fh.write(f"{t},J{(k + 1) * 10:06d},{stocks[i][0]},{nm},2026-12-20\n")
+        if k == 4:
+            fh.write(f"{t},J{(k + 1) * 10:06d},911622,泰聚亨-DR,2026-12-20\n")
+        if k == 6:
+            fh.write(f"{t},J{(k + 1) * 10:06d},{stocks[10][0]},舊名稱,2026-12-20\n")
+
 with open(os.path.join(out, "stocks.json"), "w", encoding="utf-8") as fh:
     json.dump(stocks, fh, ensure_ascii=False)
 print("mock ok", len(days), "days")

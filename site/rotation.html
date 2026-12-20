@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>產業輪動圖 — 均線發散突破</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="rotation.css">
+<script>try { if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}</script>
+</head>
+<body>
+<div class="wrap rwrap">
+  <header class="top">
+    <nav class="tabs"><a href="./">訊號清單</a><a href="sim.html">交易模擬</a><a href="rotation.html" class="on">產業輪動圖</a></nav>
+    <button id="theme" class="theme" title="切換日間／夜間"><span class="knob"></span><span id="themeLabel">夜間</span></button>
+  </header>
+  <div class="rhead">
+    <h1>產業輪動圖</h1>
+    <span class="muted" id="rMeta">載入中…</span>
+  </div>
+
+  <div class="rgrid">
+    <!-- 左：控制台 -->
+    <aside class="rside card">
+      <div class="stabs"><button class="on" data-pane="ctl">控制台</button><button data-pane="list">主題清單</button></div>
+      <div id="paneCtl">
+        <div class="blk"><div class="lbl">分類</div>
+          <div class="seg" id="segCat"><button class="on" data-v="theme">台股精選主題</button><button disabled title="之後加入">細產業</button></div></div>
+        <div class="blk"><div class="lbl">比較對象（跟誰比強弱）</div>
+          <div class="seg" id="segBench"><button data-v="ew">全市場等權平均</button><button data-v="twii">加權指數</button></div></div>
+        <div class="blk"><div class="lbl">計算週期 <b id="vPeriod"></b></div>
+          <div class="seg seg4" id="segPeriod">
+            <button data-v="20">20<small>短線</small></button><button data-v="60">60<small>波段</small></button>
+            <button data-v="120">120<small>中期</small></button><button data-v="240">240<small>長期</small></button></div></div>
+        <div class="blk"><div class="lbl">回放範圍 <b id="vReplay"></b></div>
+          <div class="seg seg4" id="segReplay">
+            <button data-v="20">1個月</button><button data-v="60">3個月</button><button data-v="120">半年</button><button data-v="240">一年</button></div></div>
+        <div class="blk"><div class="lbl">尾巴長度 <b id="vTail"></b></div>
+          <input type="range" id="rTail" min="2" max="30" step="1"></div>
+        <div class="blk"><div class="lbl">顯示哪些主題</div>
+          <select id="selShow">
+            <option value="all">全部</option>
+            <option value="amt">成交金額前 N 名</option>
+            <option value="rs">相對強弱前 N 名</option>
+            <option value="pick">手動勾選（主題清單）</option>
+          </select>
+          <div class="row" id="rowN"><span>N＝</span><input type="range" id="rN" min="3" max="60" step="1"><input type="number" id="nN" min="3" max="200"></div>
+          <div class="hint">「前 N 名」用<b>最新一天</b>決定，回放時固定不變：看到的是「現在這幾個主題一路怎麼走過來」，畫面不會每天換一批。</div></div>
+        <div class="blk"><div class="lbl">量放大的標示門檻</div>
+          <div class="row">族群量比 ≥ <input type="number" id="nVr" min="1" max="5" step="0.1"> 倍</div>
+          <div class="row">或 量增家數 ≥ <input type="number" id="nVu" min="10" max="100" step="5"> %</div>
+          <div class="hint">族群量比＝近 5 日平均成交金額 ÷ 近 60 日平均。量增家數＝個股量比 ≥ 1.5 倍的成分股家數（每檔一票，不會被大股票蓋過去）。任一個達到門檻，蝌蚪頭外圍加一圈亮框。</div></div>
+        <div class="blk"><label class="chk"><input type="checkbox" id="cLabels" checked> 顯示主題名稱</label></div>
+      </div>
+      <div id="paneList" class="hidden">
+        <input type="search" id="qList" placeholder="搜尋主題或股票代號">
+        <div class="row lbtns"><button id="btnAll">全選</button><button id="btnNone">全不選</button><span class="muted" id="pickCount"></span></div>
+        <div id="themeList" class="tlist"></div>
+        <div class="hint">勾選後，「顯示哪些主題」會自動切到「手動勾選」。</div>
+      </div>
+    </aside>
+
+    <!-- 中：輪動圖 -->
+    <section class="rmain card">
+      <div class="rbar">
+        <span class="muted">回放 <b id="vPos" class="mono"></b></span>
+        <select id="selDate" class="mono"></select>
+        <button id="bPrev" title="上一天">◀</button><button id="bNext" title="下一天">▶</button>
+        <button id="bPlay" class="play">▶ PLAY</button>
+        <button id="bReset" title="回到最新一天">↺ 最新</button>
+        <span class="seg segsp" id="segSpeed"><button data-v="0.5">0.5x</button><button data-v="1">1x</button><button data-v="2">2x</button><button data-v="4">4x</button></span>
+      </div>
+      <input type="range" id="rPos" class="rpos" min="0" max="0" step="1">
+      <div class="cwrap" id="cwrap"><canvas id="cv"></canvas><div id="tip" class="rtip hidden"></div></div>
+      <div class="qlegend" id="qLegend"></div>
+    </section>
+
+    <!-- 右（寬螢幕）或下：排行表 -->
+    <section class="rtable card">
+      <div class="tt"><b>強弱排行</b> <span class="muted" id="tCount"></span> <span class="muted">・★＝最近 12 天內剛從左邊跨進「領先」</span></div>
+      <div class="table-wrap rtw">
+        <table id="rt"><thead><tr id="rth"></tr></thead><tbody id="rtb"></tbody></table>
+      </div>
+    </section>
+  </div>
+
+  <section class="notes muted">
+    <p><b>怎麼看</b>：每隻蝌蚪是一個主題。<b>橫軸「相對強弱」</b>＞100 代表最近比大盤強；<b>縱軸「動能」</b>＞100 代表相對強弱正在變強。
+      右上「領先」＝比大盤強、還在加強；右下「轉弱」＝還比大盤強、但開始降溫；左下「落後」＝比大盤弱、還在變弱；左上「改善」＝還比大盤弱、但正在轉強。
+      典型的輪動會照 改善 → 領先 → 轉弱 → 落後 順時針轉。蝌蚪頭＝選定那天的位置，尾巴＝前幾天的軌跡；頭的大小＝近 20 日平均成交金額，外圍亮框＝量放大。</p>
+    <p><b>族群指數</b>：和 XQ「台股精選主題」相同算法——當天有成交的成分股，漲跌幅（還原價）簡單平均，再一天一天累乘。每一檔份量一樣，檔數少的主題，一檔大漲大跌就會帶動整個主題，看圖時請留意名稱旁的檔數。
+      <b>比較對象</b>：「全市場等權平均」＝全部上市櫃股票用同樣算法算出的指數（預設）；「加權指數」被台積電等權值股主導。</p>
+    <p><b>相對強弱、動能的算法</b>：主題指數 ÷ 比較對象 → 指數平滑（週期 N 日）→ 和自己過去 N 日比，換算成標準分數（100＝平均，每 1 點＝1 個標準差）＝相對強弱；
+      相對強弱和 M 天前的差（M＝20 日週期 5 天、60 日 15 天、120 日 30 天、240 日 60 天），再除以它過去 N 日的標準差＝動能。</p>
+    <p><b>限制</b>：成分股名單是 2026-12 從 XQ 抄下來的「現在」名單，往回算歷史時也用同一份名單——像「生成式AI」「CoWoS概念」是漲起來之後才被定義出來的，回頭看歷史軌跡會「看起來比較準」。輪動圖用來觀察「現在哪些族群在轉強」；照圖買賣會不會賺錢，需要另外公平回測。僅供研究討論，非投資建議。</p>
+    <details id="checkBox"><summary>資料檢查（產業輪動）</summary><div id="checkBody">載入中…</div></details>
+  </section>
+</div>
+<script src="rotation.js"></script>
+</body>
+</html>

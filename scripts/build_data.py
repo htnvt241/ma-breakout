@@ -34,6 +34,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import index_data as IDX  # noqa: E402
+import rotation as ROT  # noqa: E402
 import rs as RS  # noqa: E402
 import signals as S  # noqa: E402
 import sim_data as SIM  # noqa: E402
@@ -48,6 +49,8 @@ MOCK_DIR = os.environ.get("MOCK_DIR")
 START_FLOOR = date(2022, 1, 1)   # 訊號清單最早從這天起算
 SIM_START = "2015-01-01"         # 交易模擬從這天起（價格從 2014 年起抓，給 MA200 暖機）
 FETCH_FLOOR = date(2014, 1, 1)
+THEMES_CSV = (os.path.join(MOCK_DIR, "themes.csv") if MOCK_DIR and os.path.exists(os.path.join(MOCK_DIR, "themes.csv"))
+              else os.path.join(ROOT, "themes", "xq_themes.csv"))   # 產業輪動：XQ「台股精選主題」成分股名單
 KEEP_MONTHS = 60                 # 只保留 5 年
 PX_BUFFER_MONTHS = 13            # 價格多留的暖機期間
 MIN_FRESH_RATIO = 0.90           # 至少 90% 股票要抓到新資料才發布
@@ -623,7 +626,7 @@ def main():
     ioff = IDX.IndexOfficial(http_get, log, get_prev("data/index_official.json"),
                              os.path.join(MOCK_DIR, "") if MOCK_DIR else None)
     months = IDX.month_list(idx_fetch, last_date)
-    idx_files, idx_check = {}, {}
+    idx_files, idx_check, idx_rows = {}, {}, {}
     for key, info in IDX.INDEXES.items():
         try:
             ioff.update(key, months, set(months[-2:]))
@@ -635,6 +638,7 @@ def main():
             rows, chk = IDX.merge(key, yrows, ioff.rows(key), cal, idx_fetch, last_date)
             if len(rows) < 150:
                 raise RuntimeError(f"資料只有 {len(rows)} 天")
+            idx_rows[key] = rows
             c = np.array([r[4] for r in rows])
             k0 = next((k for k, r in enumerate(rows) if r[0] >= idx_out), 0)
             idx_files[key] = IDX.encode(rows, S.compute_stock(c), S.compute_bear(c), k0, info["name"])
@@ -666,6 +670,20 @@ def main():
     log("RS 抽查：" + "、".join(f"{c} {nm.get(c, '')} {rs_map.get(c, {}).get(last_date, '—')}"
                                for c in ("2330", "2317", "2454", "2412", "2308", "3029", "1101", "2603")))
 
+    # 3e. 產業輪動圖（族群指數、成交金額、量增家數）；失敗不擋發布，沿用前一版
+    rot_web, rot_check = None, {"status": "none"}
+    try:
+        t_rot = time.time()
+        rot_web, rot_check = ROT.compute(data, stocks, cal, idx_rows.get("TWII"),
+                                         THEMES_CSV, log)
+        rot_check["status"] = "ok"
+        log(f"產業輪動：完成（{time.time() - t_rot:.0f} 秒）")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        rot_web = get_prev("data/rot.json")
+        rot_check = {"status": "reused" if rot_web else "none", "note": str(e)}
+        log(f"⚠️ 產業輪動這次產生失敗（{e}），{'沿用前一版' if rot_web else '網頁上會顯示暫時無法取得'}\n{traceback.format_exc()}")
+
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
     if os.environ.get("RS_STUDY") == "true":   # 手動觸發的一次性研究，不影響網站內容
@@ -683,6 +701,9 @@ def main():
     for key, js in idx_files.items():
         with open(os.path.join(OUT, "data", "idx", f"{key}.json"), "w", encoding="utf-8") as fh:
             json.dump(js, fh, ensure_ascii=False, separators=(",", ":"))
+    if rot_web:
+        with open(os.path.join(OUT, "data", "rot.json"), "w", encoding="utf-8") as fh:
+            json.dump(rot_web, fh, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT, "data", "index_official.json"), "w", encoding="utf-8") as fh:
         json.dump(ioff.cache(idx_fetch), fh, separators=(",", ":"))
 
@@ -851,6 +872,7 @@ def main():
         "index": idx_check,
         "rs": {"check_n": rs_chk_n, "check_bad": rs_chk_bad, "last_count": rs_last, "days": len(rs_counts), "min_count": min(rs_counts.values()) if rs_counts else 0},
         "index_official_failed": ioff.failed,
+        "rotation": rot_check,
     }
     with open(os.path.join(OUT, "data", "check.json"), "w", encoding="utf-8") as fh:
         json.dump(check, fh, ensure_ascii=False, indent=1)
