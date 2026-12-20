@@ -320,6 +320,7 @@
 | `scripts/index_data.py` | 大盤指數（加權、櫃買）的抓取、官方資料比對、網頁檔 |
 | `scripts/check_report.py` | 產生 Issue 通知內容 |
 | `scripts/rotation.py` | 產業輪動圖：族群指數、成交金額、量增家數 |
+| `scripts/rotation_study.py` | 產業輪動★轉強有效性分析（手動 Run workflow 勾選才跑，結果寫到 `data/rot_study.json`） |
 | `scripts/make_mock.py` | 產生本機測試用假資料（含假的主題名單） |
 | `themes/` | 產業輪動圖的成分股名單（XQ 台股精選主題、細產業原檔） |
 | `site/` | 網頁（`index.html`、`app.js`、`chart.js` 自製 K 線圖、`style.css`；交易模擬 `sim.*`；產業輪動圖 `rotation.*`） |

@@ -12,6 +12,10 @@ on:
         description: "順便跑 RS 公式比較研究（只寫在執行紀錄，不影響網站）"
         type: boolean
         default: false
+      rot_study:
+        description: "順便跑產業輪動★轉強有效性分析（結果寫到網站 data/rot_study.json，不影響網站其他內容）"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,6 +45,7 @@ jobs:
         env:
           SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
           RS_STUDY: ${{ inputs.rs_study }}
+          ROT_STUDY: ${{ inputs.rot_study }}
         run: python scripts/build_data.py
       - uses: actions/configure-pages@v5
         if: steps.build.outputs.skip != 'true'

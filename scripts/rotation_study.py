@@ -1,0 +1,483 @@
+"""產業輪動圖「★轉強」訊號有效性分析（手動觸發的一次性研究，不影響網站內容）。
+
+在 GitHub Actions 裡用完整的價格資料（2014 年起）跑，結果寫到網站的 data/rot_study.json。
+算法和 2026-12-21 在瀏覽器做的第一次分析（只有 2020-12 起的資料）完全相同，
+這次多看 2018～2021，並重算 2022～2026 對照第一次的數字。
+
+- 族群指數：同 scripts/rotation.py（當天有成交的成分股漲跌幅等權平均、累乘）；
+  單日漲跌超過 ±40% 的個股資料不計（長期停牌後恢復交易等）。
+- 比較對象：全市場等權平均；另列 0050（還原、含息）。
+- 相對強弱、動能：同 site/rotation.js（EMA → 滾動標準分數；動能＝差值 ÷ 標準差）。
+- 訊號日收盤確認、隔天收盤進場；成本 0.47%（手續費 6 折＋證交稅）。
+"""
+import csv
+import math
+from collections import defaultdict
+
+import numpy as np
+
+MOMP = {20: 5, 60: 15, 120: 30}
+COST = 0.0047
+JUMP = 0.4
+SEGMENTS = [("2018-2021", "2018-01-01", "2021-12-31"), ("2022-2026", "2022-01-01", "2099-12-31"),
+            ("2022-2024", "2022-01-01", "2024-12-31"), ("2025-2026", "2025-01-01", "2099-12-31"),
+            ("2018-2026", "2018-01-01", "2099-12-31")]
+
+
+# ---------------------------------------------------------------- 基本工具
+def rolling_mean(a, n):
+    out = np.full(len(a), np.nan)
+    if len(a) >= n:
+        c = np.cumsum(np.insert(a, 0, 0.0))
+        out[n - 1:] = (c[n:] - c[:-n]) / n
+    return out
+
+
+def ema(a, n):
+    k = 2 / (n + 1)
+    out = np.empty(len(a))
+    out[0] = a[0]
+    for i in range(1, len(a)):
+        out[i] = a[i] * k + out[i - 1] * (1 - k)
+    return out
+
+
+def roll_z(a, n, center):
+    """100 ＋（a − 過去 n 日平均）÷ 過去 n 日標準差（center=False 時分子不減平均）。視窗內有 NaN 就是 NaN。"""
+    L = len(a)
+    out = np.full(L, np.nan)
+    ok = np.isfinite(a)
+    b = np.where(ok, a - 100.0 if center else a, 0.0)          # 減 100 降低數值誤差
+    c1 = np.cumsum(np.insert(b, 0, 0.0))
+    c2 = np.cumsum(np.insert(b * b, 0, 0.0))
+    cnt = np.cumsum(np.insert(ok.astype(float), 0, 0.0))
+    if L < n:
+        return out
+    s1 = c1[n:] - c1[:-n]
+    s2 = c2[n:] - c2[:-n]
+    k = cnt[n:] - cnt[:-n]
+    m = s1 / n
+    var = np.maximum(0.0, (s2 - n * m * m) / (n - 1))
+    sd = np.sqrt(var)
+    cur = b[n - 1:]
+    val = np.where(sd > 1e-12, 100 + ((cur - m) if center else cur) / np.where(sd > 1e-12, sd, 1), 100.0)
+    out[n - 1:] = np.where(k == n, val, np.nan)
+    return out
+
+
+def rrg(idx, bench, n):
+    rs = idx / bench
+    x = roll_z(ema(rs, n), n, True)
+    m = MOMP[n]
+    chg = np.full(len(x), np.nan)
+    chg[m:] = x[m:] - x[:-m]
+    y = roll_z(chg, n, False)
+    return x, y
+
+
+def chain(r):
+    r = np.nan_to_num(r, nan=0.0).copy()
+    r[0] = 0.0
+    return 100 * np.cumprod(1 + r)
+
+
+# ---------------------------------------------------------------- 資料
+def build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
+    n = len(cal)
+    ci = {d: i for i, d in enumerate(cal)}
+    info = {s[0]: s for s in stocks}
+    S = {}
+    dropped = 0
+    for code, rows in data.items():
+        listed = info[code][4] if code in info and len(info[code]) > 4 else ""
+        ret = np.full(n, np.nan)
+        amt = np.zeros(n)
+        adj = np.full(n, np.nan)
+        first, prev = -1, None
+        for d, o, h, l, c, a, v in rows:
+            k = ci.get(d)
+            if k is None or (listed and d < listed):
+                continue
+            if first < 0:
+                first = k
+            adj[k] = a
+            if v and v > 0 and c > 0:
+                amt[k] = c * v
+                if prev:
+                    r = a / prev - 1
+                    if abs(r) > JUMP:
+                        dropped += 1
+                    else:
+                        ret[k] = r
+                prev = a
+        if first >= 0:
+            a5, a60 = rolling_mean(amt, 5), rolling_mean(amt, 60)
+            with np.errstate(invalid="ignore", divide="ignore"):
+                vu = ((a60 > 0) & (a5 / a60 >= 1.5)).astype(int)
+            S[code] = {"ret": ret, "amt": amt, "adj": adj, "first": first, "vu": vu}
+    R = np.vstack([s["ret"] for s in S.values()])
+    k = np.sum(~np.isnan(R), axis=0)
+    with np.errstate(invalid="ignore"):
+        ew = chain(np.where(k > 0, np.nansum(R, axis=0) / np.maximum(k, 1), 0.0))
+    e50, last = np.full(n, np.nan), None
+    for i, d in enumerate(cal):
+        last = bench_adj.get(d, last)
+        e50[i] = last if last else np.nan
+
+    def group(code, name, members):
+        mem = [c for c in members if c in S]
+        if not mem:
+            return None
+        m = np.vstack([S[c]["ret"] for c in mem])
+        kk = np.sum(~np.isnan(m), axis=0)
+        with np.errstate(invalid="ignore"):
+            r = np.where(kk > 0, np.nansum(m, axis=0) / np.maximum(kk, 1), np.nan)
+        nn = np.zeros(n, dtype=int)
+        for c in mem:
+            nn[S[c]["first"]:] += 1
+        return {"code": code, "name": name, "mem": mem, "idx": chain(r),
+                "amt": np.sum([S[c]["amt"] for c in mem], axis=0),
+                "vu": np.sum([S[c]["vu"] for c in mem], axis=0), "n": nn}
+
+    th = defaultdict(list)
+    names = {}
+    with open(themes_csv, encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            th[r["XQ代碼"]].append(r["代號"].strip())
+            names[r["XQ代碼"]] = r["主題"]
+    themes = [g for g in (group(c, names[c], th[c]) for c in sorted(th)) if g]
+    subs = []
+    try:
+        with open(sub_csv, encoding="cp950", errors="replace") as fh:
+            rd = csv.reader(fh)
+            next(rd)
+            sg = defaultdict(list)
+            for row in rd:
+                if len(row) >= 4:
+                    sg[row[3]].append(row[0].replace(".TW", "").strip())
+        subs = [g for g in (group(k, k, v) for k, v in sg.items() if len(v) >= 5) if g]
+    except Exception as e:  # noqa: BLE001
+        log(f"  細產業名單讀取失敗：{e}")
+    log(f"產業輪動分析：交易日 {n}（{cal[0]} ~ {cal[-1]}），股票 {len(S)} 檔，主題 {len(themes)} 個，細產業 {len(subs)} 群，"
+        f"排除單日 ±40% 以上漲跌 {dropped} 筆")
+    return S, ew, e50, themes, subs
+
+
+# ---------------------------------------------------------------- 分析
+class Study:
+    def __init__(self, cal, S, ew, e50, gs):
+        self.cal, self.S, self.B, self.E50, self.gs = cal, S, ew, e50, gs
+        self.N = len(cal)
+        self.R = {p: [rrg(g["idx"], ew, p) for g in gs] for p in (20, 60, 120)}
+        self.cache = {}
+
+    def cached(self, key, fn):
+        if key not in self.cache:
+            self.cache[key] = fn()
+        return self.cache[key]
+
+    def span(self, a, b):
+        i0 = next((i for i, d in enumerate(self.cal) if d >= a), self.N)
+        i1 = max((i for i, d in enumerate(self.cal) if d <= b), default=-1)
+        return i0, i1
+
+    # 事件研究
+    def onsets(self, cond, min_n=3):
+        ev = []
+        for gi, g in enumerate(self.gs):
+            prev = False
+            for t in range(self.N):
+                c = g["n"][t] >= min_n and cond(gi, t)
+                if c and not prev:
+                    ev.append((gi, t))
+                prev = c
+        return ev
+
+    def all_days(self, min_n=3):
+        x = self.R[120]
+        return [(gi, t) for gi, g in enumerate(self.gs) for t in range(self.N)
+                if g["n"][t] >= min_n and np.isfinite(x[gi][0][t]) and np.isfinite(x[gi][1][t])]
+
+    def fwd(self, ev, h, t0, t1):
+        ex, by_m, by_y = [], defaultdict(list), defaultdict(list)
+        for gi, t in ev:
+            if t < t0 or t > t1 or t + 1 + h >= self.N:
+                continue
+            g = self.gs[gi]["idx"]
+            x = (g[t + 1 + h] / g[t + 1] - 1) - (self.B[t + 1 + h] / self.B[t + 1] - 1)
+            ex.append(x)
+            by_m[self.cal[t][:7]].append(x)
+            by_y[self.cal[t][:4]].append(x)
+        if not ex:
+            return {"n": 0}
+        mm = [float(np.mean(v)) for v in by_m.values()]
+        sd = float(np.std(mm, ddof=1)) if len(mm) > 1 else float("nan")
+        return {"n": len(ex), "ex": r2(np.mean(ex) * 100), "med": r2(np.median(ex) * 100),
+                "hit": r1(np.mean(np.array(ex) > 0) * 100),
+                "t": r2(np.mean(mm) / (sd / math.sqrt(len(mm)))) if sd and sd > 0 else None,
+                "yr": {y: [len(v), r2(np.mean(v) * 100)] for y, v in sorted(by_y.items())}}
+
+    # 每週排名：最強 1/5 減最弱 1/5
+    def xs(self, f, h, t0, t1, step=5, min_n=3):
+        sp, tops = [], []
+        for t in range(t0, t1 + 1, step):
+            if t + 1 + h >= self.N:
+                break
+            v = []
+            for gi, g in enumerate(self.gs):
+                if g["n"][t] < min_n:
+                    continue
+                fv = f(gi, t)
+                if fv is None or not np.isfinite(fv):
+                    continue
+                v.append((fv, (g["idx"][t + 1 + h] / g["idx"][t + 1]) - (self.B[t + 1 + h] / self.B[t + 1])))
+            if len(v) < 20:
+                continue
+            v.sort(key=lambda z: z[0])
+            q = len(v) // 5
+            top = np.mean([z[1] for z in v[-q:]])
+            bot = np.mean([z[1] for z in v[:q]])
+            sp.append(top - bot)
+            tops.append(top)
+        if len(sp) < 3:
+            return None
+        eff = len(sp) / max(1, h / step)
+        return {"spread": r2(np.mean(sp) * 100), "t": r2(np.mean(sp) / (np.std(sp, ddof=1) / math.sqrt(eff))),
+                "top": r2(np.mean(tops) * 100)}
+
+    # 投資組合：每 step 天挑分數最高的 K 個主題（等權），隔天收盤進場
+    def port(self, score, K, t0, t1, step=5, cost=COST, min_n=3, gs=None, filt=None):
+        gs = gs or self.gs
+        prev, rets, dates = set(), [], []
+        t = t0
+        while t + 1 + step <= t1:
+            c = []
+            for gi, g in enumerate(gs):
+                if g["n"][t] < min_n:
+                    continue
+                s = score(gi, t)
+                if s is None or not np.isfinite(s):
+                    continue
+                c.append((s, gi))
+            c.sort(key=lambda z: -z[0])
+            pick = [gi for _, gi in c[:K]]
+            if filt:
+                pick = [gi for gi in pick if filt(gi, t)]
+            cur = set(pick)
+            if pick:
+                r = float(np.mean([gs[gi]["idx"][t + 1 + step] / gs[gi]["idx"][t + 1] - 1 for gi in pick]))
+            else:
+                r = self.B[t + 1 + step] / self.B[t + 1] - 1      # 沒有主題可買：當天拿全市場等權當作持有現金以外的替代
+            chg = len(cur - prev)
+            rets.append(r - (chg / len(cur) if cur else 0) * cost)
+            dates.append(self.cal[t + 1])
+            prev = cur
+            t += step
+        return rets, dates
+
+    def port_liq(self, score, K, t0, t1, step=5, min_amt=1e7):
+        """可交易版：每個主題只買前 20 日平均成交金額 ≥ min_amt 的成分股，用個股還原價算報酬。"""
+        prev, rets, dates, ns = set(), [], [], []
+        t = t0
+        while t + 1 + step <= t1:
+            c = sorted(((score(gi, t), gi) for gi, g in enumerate(self.gs)
+                        if g["n"][t] >= 3 and np.isfinite(score(gi, t))), key=lambda z: -z[0])
+            pick = [gi for _, gi in c[:K]]
+            w = defaultdict(float)
+            for gi in pick:
+                mem = [m for m in self.gs[gi]["mem"]
+                       if t >= 19 and self.S[m]["amt"][t - 19:t + 1].mean() >= min_amt and np.isfinite(self.S[m]["adj"][t + 1])]
+                for m in mem:
+                    w[m] += 1 / len(mem) / len(pick)
+            r, ws = 0.0, 0.0
+            for m, wt in w.items():
+                a = self.S[m]["adj"]
+                k = t + 1 + step
+                while k > t + 1 and not np.isfinite(a[k]):
+                    k -= 1
+                r += wt * (a[k] / a[t + 1] - 1)
+                ws += wt
+            r = r / ws if ws else 0.0
+            cur = set(w)
+            rets.append(r - (len(cur - prev) / len(cur) if cur else 0) * COST)
+            dates.append(self.cal[t + 1])
+            ns.append(len(cur))
+            prev = cur
+            t += step
+        return rets, dates, (round(float(np.mean(ns))) if ns else 0)
+
+    def bench_rets(self, S, t0, t1, step=5):
+        rets, dates = [], []
+        t = t0
+        while t + 1 + step <= t1:
+            rets.append(S[t + 1 + step] / S[t + 1] - 1)
+            dates.append(self.cal[t + 1])
+            t += step
+        return rets, dates
+
+
+def perf(rets, dates, t0, t1):
+    if not rets:
+        return None
+    yrs = (t1 - t0) / 245
+    eq, pk, mdd = 1.0, 1.0, 0.0
+    by_y = defaultdict(lambda: 1.0)
+    for r, d in zip(rets, dates):
+        eq *= 1 + r
+        pk = max(pk, eq)
+        mdd = min(mdd, eq / pk - 1)
+        by_y[d[:4]] *= 1 + r
+    return {"cagr": r1((eq ** (1 / yrs) - 1) * 100), "mdd": r1(mdd * 100),
+            "yr": {y: r1((v - 1) * 100) for y, v in sorted(by_y.items())}}
+
+
+def r1(v):
+    return None if v is None or not np.isfinite(v) else round(float(v), 1)
+
+
+def r2(v):
+    return None if v is None or not np.isfinite(v) else round(float(v), 2)
+
+
+def segment(st, sub_st, t0, t1):
+    gs, B = st.gs, st.B
+    R20, R60, R120 = st.R[20], st.R[60], st.R[120]
+    out = {"from": st.cal[t0], "to": st.cal[t1]}
+
+    def star(R, w=11):
+        return lambda gi, t: t >= w and R[gi][0][t] >= 100 and R[gi][1][t] >= 100 and R[gi][0][t - w] < 100
+
+    def avg(a, t, k):
+        return a[t - k + 1:t + 1].mean() if t - k + 1 >= 0 else np.nan
+
+    def vr(gi, t):
+        a, b = avg(gs[gi]["amt"], t, 5), avg(gs[gi]["amt"], t, 60)
+        return a / b if b > 0 else np.nan
+
+    def vu(gi, t):
+        return gs[gi]["vu"][t] / gs[gi]["n"][t] if gs[gi]["n"][t] else np.nan
+
+    def hot(gi, t):
+        return vr(gi, t) >= 1.5 or (vu(gi, t) >= 0.33 and gs[gi]["vu"][t] >= 1)
+
+    def rel(gi, t, k):
+        g = gs[gi]["idx"]
+        return (g[t] / g[t - k]) / (B[t] / B[t - k]) - 1 if t - k >= 0 else np.nan
+
+    # 1. 事件研究
+    s60 = star(R60)
+    rules = {
+        "star60(現行)": s60,
+        "star20": star(R20),
+        "star120": star(R120),
+        "star60+量放大": lambda gi, t: s60(gi, t) and hot(gi, t),
+        "star60+x120>100": lambda gi, t: s60(gi, t) and R120[gi][0][t] >= 100,
+        "進入改善60": lambda gi, t: R60[gi][0][t] < 100 and R60[gi][1][t] >= 100,
+        "x120上穿101": lambda gi, t: R120[gi][0][t] >= 101,
+        "領先120": lambda gi, t: R120[gi][0][t] >= 100 and R120[gi][1][t] >= 100,
+    }
+    alld = st.cached("all", st.all_days)
+    ev = {"隨機主題日（基準）": {h: st.fwd(alld, h, t0, t1) for h in (5, 10, 20, 40, 60)}}
+    for k, f in rules.items():
+        e = st.cached(k, lambda f=f: st.onsets(f))
+        ev[k] = {h: st.fwd(e, h, t0, t1) for h in ((5, 10, 20, 40, 60) if k == "star60(現行)" else (20, 60))}
+    out["events"] = ev
+
+    # 2. 排名預測力
+    feats = {
+        "x20": lambda gi, t: R20[gi][0][t], "y20": lambda gi, t: R20[gi][1][t],
+        "x60": lambda gi, t: R60[gi][0][t], "y60": lambda gi, t: R60[gi][1][t],
+        "x120": lambda gi, t: R120[gi][0][t], "y120": lambda gi, t: R120[gi][1][t],
+        "r20": lambda gi, t: rel(gi, t, 20), "r60": lambda gi, t: rel(gi, t, 60),
+        "r120": lambda gi, t: rel(gi, t, 120), "r250": lambda gi, t: rel(gi, t, 250),
+        "vr": vr, "vu": vu,
+        "d60": lambda gi, t: math.hypot(R60[gi][0][t] - 100, R60[gi][1][t] - 100),
+        "sp60": lambda gi, t: ((R60[gi][0][t] - R60[gi][0][t - 9]) + (R60[gi][1][t] - R60[gi][1][t - 9])) / math.sqrt(2) / 9 if t >= 9 else np.nan,
+    }
+    out["xs20"] = {k: st.xs(f, 20, t0, t1) for k, f in feats.items()}
+    out["xs60"] = {k: st.xs(feats[k], 60, t0, t1) for k in ("x60", "y60", "x120", "y120", "r120", "r250")}
+
+    # 3. 投資組合
+    P = {}
+    P["0050"] = perf(*st.bench_rets(st.E50, t0, t1), t0, t1)
+    P["全市場等權"] = perf(*st.bench_rets(B, t0, t1), t0, t1)
+    P["全部主題平均"] = perf(*st.port(lambda gi, t: 0, 999, t0, t1, cost=0), t0, t1)
+
+    def star_now(gi, t):
+        x, y = R60[gi]
+        if not (x[t] >= 100 and y[t] >= 100):
+            return None
+        for k in range(12):
+            tt = t - k
+            if tt >= 11 and x[tt] >= 100 and y[tt] >= 100 and x[tt - 11] < 100:
+                return 1.0
+        return None
+    P["現行★轉強（持有有★的主題）"] = perf(*st.port(star_now, 999, t0, t1), t0, t1)
+    x120 = lambda gi, t: R120[gi][0][t]  # noqa: E731
+    for K in (5, 10, 20):
+        P[f"x120 前{K}"] = perf(*st.port(x120, K, t0, t1), t0, t1)
+    P["x60 前20"] = perf(*st.port(lambda gi, t: R60[gi][0][t], 20, t0, t1), t0, t1)
+    P["r120 前20"] = perf(*st.port(lambda gi, t: rel(gi, t, 120), 20, t0, t1), t0, t1)
+    P["x120 前20 成本加倍"] = perf(*st.port(x120, 20, t0, t1, cost=2 * COST), t0, t1)
+    P["x120 前20 每月換"] = perf(*st.port(x120, 20, t0, t1, step=20), t0, t1)
+    P["x120 前20 只用5檔以上主題"] = perf(*st.port(x120, 20, t0, t1, min_n=5), t0, t1)
+    P["x120 前20 中只留動能≥100"] = perf(*st.port(x120, 20, t0, t1, filt=lambda gi, t: R120[gi][1][t] >= 100), t0, t1)
+    P["x120 前20 中只留動能<100"] = perf(*st.port(x120, 20, t0, t1, filt=lambda gi, t: R120[gi][1][t] < 100), t0, t1)
+    old = [i for i, g in enumerate(gs) if g["code"] < "J001450"]
+    oldset = set(old)
+    P["x120 前20 排除8個新題材"] = perf(*st.port(lambda gi, t: R120[gi][0][t] if gi in oldset else None, 20, t0, t1), t0, t1)
+    for K, ma in ((20, 1e7), (5, 1e7), (20, 5e7)):
+        rr, dd, ns = st.port_liq(x120, K, t0, t1, min_amt=ma)
+        p = perf(rr, dd, t0, t1)
+        if p:
+            p["avg_stocks"] = ns
+        P[f"x120 前{K} 可交易（成交額≥{int(ma / 1e4)}萬）"] = p
+    if sub_st:
+        sx = lambda gi, t: sub_st.R[120][gi][0][t]  # noqa: E731
+        P["細產業 x120 前20"] = perf(*sub_st.port(sx, 20, t0, t1), t0, t1)
+        P["細產業 x120 前10"] = perf(*sub_st.port(sx, 10, t0, t1), t0, t1)
+        P["細產業 全部平均"] = perf(*sub_st.port(lambda gi, t: 0, 999, t0, t1, cost=0), t0, t1)
+    out["portfolio"] = P
+
+    # 4. 統計：每週超額報酬的 t 值、前後兩半
+    rr, dd = st.port(x120, 20, t0, t1)
+    b50, _ = st.bench_rets(st.E50, t0, t1)
+    bew, _ = st.bench_rets(B, t0, t1)
+    e50 = np.array(rr) - np.array(b50)
+    eew = np.array(rr) - np.array(bew)
+    half = len(rr) // 2
+
+    def cg(x):
+        e = float(np.prod(1 + np.array(x)))
+        return r1((e ** (52 / len(x)) - 1) * 100) if x else None
+    out["stats"] = {"weeks": len(rr),
+                    "ann_ex_0050": r1(e50.mean() * 52 * 100), "t_0050": r2(e50.mean() / (e50.std(ddof=1) / math.sqrt(len(e50)))),
+                    "week_win_0050": r1((e50 > 0).mean() * 100),
+                    "ann_ex_ew": r1(eew.mean() * 52 * 100), "t_ew": r2(eew.mean() / (eew.std(ddof=1) / math.sqrt(len(eew)))),
+                    "half_date": dd[half] if rr else None,
+                    "half1": [cg(rr[:half]), cg(b50[:half])], "half2": [cg(rr[half:]), cg(b50[half:])]}
+    out["universe"] = {"stocks_at_start": int(sum(1 for s in st.S.values() if s["first"] <= t0)),
+                       "themes_with_3plus": int(sum(1 for g in gs if g["n"][t0] >= 3)),
+                       "theme_members_at_start": int(sum(g["n"][t0] for g in gs))}
+    return out
+
+
+def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
+    S, ew, e50, themes, subs = build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log)
+    st = Study(cal, S, ew, e50, themes)
+    sub_st = Study(cal, S, ew, e50, subs) if subs else None
+    res = {"cal": [cal[0], cal[-1]], "segments": {}}
+    for name, a, b in SEGMENTS:
+        t0, t1 = st.span(a, b)
+        if t1 - t0 < 60:
+            continue
+        res["segments"][name] = segment(st, sub_st, t0, t1)
+        seg = res["segments"][name]
+        s = seg["events"]["star60(現行)"][20]
+        bse = seg["events"]["隨機主題日（基準）"][20]
+        p = seg["portfolio"]
+        log(f"  [{name}] ★轉強 20 天超額 {s.get('ex')}%（{s.get('n')} 次，勝率 {s.get('hit')}%）vs 隨機主題日 {bse.get('ex')}%；"
+            f"x120 排名預測力 {seg['xs20']['x120']}；"
+            f"x120 前20 年化 {p['x120 前20']['cagr']}% vs 0050 {p['0050']['cagr']}%、主題平均 {p['全部主題平均']['cagr']}%、"
+            f"★轉強組合 {p['現行★轉強（持有有★的主題）']['cagr']}%；對 0050 t {seg['stats']['t_0050']}、對等權 t {seg['stats']['t_ew']}")
+    return res

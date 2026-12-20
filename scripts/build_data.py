@@ -693,6 +693,18 @@ def main():
         except Exception as e:  # noqa: BLE001
             import traceback
             log(f"RS 研究失敗：{e}\n{traceback.format_exc()}")
+    rot_study = None
+    if os.environ.get("ROT_STUDY") == "true":   # 手動觸發的一次性研究：產業輪動★轉強有效性（結果寫到 data/rot_study.json）
+        try:
+            import rotation_study
+            t_rs2 = time.time()
+            rot_study = rotation_study.run(data, stocks, cal, bench_adj, THEMES_CSV,
+                                           os.path.join(ROOT, "themes", "xq_subindustry.csv"), log)
+            rot_study["generated"] = now.strftime("%Y-%m-%d %H:%M")
+            log(f"產業輪動分析完成（{time.time() - t_rs2:.0f} 秒）")
+        except Exception as e:  # noqa: BLE001
+            import traceback
+            log(f"產業輪動分析失敗：{e}\n{traceback.format_exc()}")
     if os.path.exists(OUT):
         shutil.rmtree(OUT)
     shutil.copytree(SITE_SRC, OUT)
@@ -701,6 +713,9 @@ def main():
     for key, js in idx_files.items():
         with open(os.path.join(OUT, "data", "idx", f"{key}.json"), "w", encoding="utf-8") as fh:
             json.dump(js, fh, ensure_ascii=False, separators=(",", ":"))
+    if rot_study:
+        with open(os.path.join(OUT, "data", "rot_study.json"), "w", encoding="utf-8") as fh:
+            json.dump(rot_study, fh, ensure_ascii=False)
     if rot_web:
         with open(os.path.join(OUT, "data", "rot.json"), "w", encoding="utf-8") as fh:
             json.dump(rot_web, fh, ensure_ascii=False, separators=(",", ":"))
