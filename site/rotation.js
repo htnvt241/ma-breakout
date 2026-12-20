@@ -282,7 +282,7 @@
       ctx.shadowBlur = 0;
       ctx.strokeStyle = C.panel; ctx.lineWidth = 1; ctx.stroke();
       if (st.star) ripples.push({ px, py, r: st.hot ? r + 4 : r, col, dim, seed: (parseInt(t.code.slice(1), 10) % 7) / 7 });
-      heads.push({ t, st, px, py, r });
+      heads.push({ t, st, px, py, r, pts, col, dim });
       if (S.labels || S.sel === t.code) {
         const txt = `${t.name}(${st.nn})${st.star ? ' ★' : ''}`;
         ctx.font = `${S.sel === t.code ? 700 : 600} ${Math.round(12.5 * Math.max(0.9, scale))}px sans-serif`;
@@ -401,6 +401,44 @@
       `</table><div class="muted" style="margin-top:4px">依 5 日漲跌排序；個股量比 ≥ ${D.vol.up} 倍（黃字）算進「量增家數」。</div>`;
   }
 
+  // ---------- 成分股視窗（點圖上的蝌蚪） ----------
+  let mTheme = null, mRows = null;
+  function openMembers(t) {
+    mTheme = t; mRows = null;
+    $('mTitle').textContent = t.name;
+    $('mQ').value = '';
+    $('mBack').classList.remove('hidden');
+    fillMembers();
+    const day = D.dates[S.pos];
+    Promise.all(t.members.map(c => loadPx(c).then(p => { PX[c].done = p; return p; }))).then(ps => {
+      if (mTheme !== t) return;
+      mRows = t.members.map((c, k) => {
+        const p = ps[k];
+        let a20 = -1, r1 = NaN;
+        if (p) {
+          let i = p.d.length - 1; while (i >= 0 && p.d[i] > day) i--;
+          if (i >= 0) {
+            let s = 0, n = 0; for (let j = Math.max(0, i - 19); j <= i; j++) { s += p.raw[j] * p.v[j]; n++; }
+            a20 = n ? s / n : -1;
+            if (i >= 1) r1 = p.c[i] / p.c[i - 1] - 1;
+          }
+        }
+        return { c, nm: NAMES[c] || '', a20, r1, none: !p };
+      }).sort((a, b) => b.a20 - a.a20);
+      fillMembers();
+    });
+  }
+  function closeMembers() { $('mBack').classList.add('hidden'); mTheme = null; }
+  function fillMembers() {
+    const t = mTheme; if (!t) return;
+    const q = $('mQ').value.trim().toLowerCase();
+    const rows = (mRows || t.members.map(c => ({ c, nm: NAMES[c] || '', r1: NaN }))).filter(r => !q || r.c.includes(q) || r.nm.toLowerCase().includes(q));
+    $('mSub').textContent = `成分股 ${t.members.length} 檔 ・ ${mRows ? `依近 20 日成交金額排序（${ymd(D.dates[S.pos])}）` : '讀取成交資料中…'} ・ 數字＝當日漲跌 ・ 僅供參考`;
+    $('mGrid').innerHTML = rows.map(r => `<div class="mi${r.none ? ' none' : ''}" title="${r.none ? '沒有價格資料（不算進族群指數）' : ''}"><b>${r.c}</b> ${r.nm}` +
+      (isFinite(r.r1) ? ` <small class="${cls(r.r1)}">${pct(r.r1, 1)}</small>` : r.none ? ' <small class="muted">無資料</small>' : '') + '</div>').join('') ||
+      '<div class="muted">沒有符合的股票</div>';
+  }
+
   // ---------- 主題清單（手動勾選） ----------
   function themeList() {
     const q = $('qList').value.trim().toLowerCase();
@@ -506,25 +544,58 @@
       S.sel = S.sel === tr.dataset.c ? null : tr.dataset.c; render();
     };
     // 圖：滑鼠提示、點選
+    // 滑鼠在蝌蚪頭或尾巴上：先找頭，找不到再找尾巴（離軌跡 7px 以內）
+    const segDist = (x, y, a, b) => {
+      const dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy;
+      const u = L2 ? Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / L2)) : 0;
+      return Math.hypot(x - a[0] - u * dx, y - a[1] - u * dy);
+    };
     const hit = e => {
       const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
       let best = null, bd = 1e9;
-      for (const h of heads) { const d = Math.hypot(h.px - x, h.py - y); if (d <= h.r + 5 && d < bd) { bd = d; best = h; } }
+      const live = heads.filter(h => !h.dim);
+      for (const h of [...live].reverse()) { const d = Math.hypot(h.px - x, h.py - y); if (d <= h.r + 5 && d < bd) { bd = d; best = h; } }
+      if (!best) {
+        for (const h of live) {
+          const p = h.pts || [];
+          for (let k = 1; k < p.length; k++) { const d = segDist(x, y, p[k - 1], p[k]); if (d <= 7 && d < bd) { bd = d; best = h; } }
+        }
+      }
       return { best, x, y };
     };
     cv.onmousemove = e => {
       const { best, x, y } = hit(e), tip = $('tip');
+      cv.style.cursor = best ? 'pointer' : 'crosshair';
       if (!best) { tip.classList.add('hidden'); return; }
-      const st = best.st;
-      tip.innerHTML = `<b>${best.t.name}</b>（${st.nn} 檔）${st.star ? ' ★剛轉強' : ''}<br>${Q[st.q]}・相對強弱 ${st.x.toFixed(2)}・動能 ${st.y.toFixed(2)}<br>` +
-        `當日 ${pct(st.r1, 2)}・5日 ${pct(st.r5)}・20日 ${pct(st.r20)}<br>族群量比 ${isFinite(st.vr) ? st.vr.toFixed(2) : '—'}・量增 ${st.vu}/${st.nn} 檔<br>` +
-        `近 20 日平均成交 ${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) : '—'} 億元`;
+      const st = best.st, t = best.t;
+      const qcol = { lead: 'var(--q-lead)', weak: 'var(--q-weak)', lag: 'var(--q-lag)', impr: 'var(--q-impr)' }[st.q];
+      tip.innerHTML = `<div class="tname">${t.name}</div>` +
+        `<div class="tr"><span>XQ 代碼</span><b>${t.code}</b></div>` +
+        `<div class="tr"><span>成分股</span><b>${st.nn} 檔</b></div>` +
+        `<div class="tr"><span>相對強弱</span><b>${st.x.toFixed(2)}</b></div>` +
+        `<div class="tr"><span>動能</span><b>${st.y.toFixed(2)}</b></div>` +
+        `<div class="tr"><span>當日／5日／20日</span><b><span class="${cls(st.r1)}">${pct(st.r1, 2)}</span>／<span class="${cls(st.r5)}">${pct(st.r5)}</span>／<span class="${cls(st.r20)}">${pct(st.r20)}</span></b></div>` +
+        `<div class="tr"><span>族群量比</span><b>${isFinite(st.vr) ? st.vr.toFixed(2) + ' 倍' : '—'}</b></div>` +
+        `<div class="tr"><span>量增家數</span><b>${st.vu}／${st.nn} 檔</b></div>` +
+        `<div class="tr"><span>近 20 日均額</span><b>${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) + ' 億' : '—'}</b></div>` +
+        `<div class="tq" style="color:${qcol}">● ${Q[st.q]}</div>` +
+        (st.star ? '<div class="tq star">★ 剛轉強進入領先</div>' : '') +
+        (st.hot ? '<div class="tq hot">◎ 量放大</div>' : '') +
+        `<div class="tmore">▸ 點一下看成分股</div>`;
       tip.classList.remove('hidden');
-      const W = cv.clientWidth, tw = tip.offsetWidth, th = tip.offsetHeight;
-      tip.style.left = `${Math.min(W - tw - 4, x + 14)}px`; tip.style.top = `${Math.max(4, y - th - 10)}px`;
+      const W = cv.clientWidth, H = cv.clientHeight, tw = tip.offsetWidth, th = tip.offsetHeight;
+      let lx = x + 16, ly = y + 12;
+      if (lx + tw > W - 4) lx = x - tw - 16;
+      if (ly + th > H - 4) ly = H - th - 4;
+      tip.style.left = `${Math.max(4, lx)}px`; tip.style.top = `${Math.max(4, ly)}px`;
     };
-    cv.onmouseleave = () => $('tip').classList.add('hidden');
-    cv.onclick = e => { const { best } = hit(e); S.sel = best ? (S.sel === best.t.code ? null : best.t.code) : null; render(); };
+    cv.onmouseleave = () => { $('tip').classList.add('hidden'); cv.style.cursor = 'crosshair'; };
+    cv.onclick = e => { const { best } = hit(e); if (best) { $('tip').classList.add('hidden'); openMembers(best.t); } };
+    // 成分股視窗
+    $('mClose').onclick = closeMembers;
+    $('mBack').onclick = e => { if (e.target === $('mBack')) closeMembers(); };
+    $('mQ').oninput = () => fillMembers();
+    document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('mBack').classList.contains('hidden')) closeMembers(); });
     // 日夜主題
     $('theme').onclick = () => {
       const light = document.documentElement.dataset.theme !== 'light';
@@ -571,6 +642,6 @@
     $('rMeta').textContent = `資料日期 ${ymd(D.dates[L - 1])} ・ 台股精選主題 ${n} 個（${rows.toLocaleString()} 筆成分股，來源 XQ）・ 每個交易日自動更新`;
     bind(); syncUI(); fit(); render(); fit(); draw();   // 第二次 fit：排行表畫好後才知道它要多寬
   }
-  window.__rot = { get D() { return D; }, S, rrg, stats, shown };
+  window.__rot = { get D() { return D; }, get heads() { return heads; }, S, rrg, stats, shown };
   init();
 })();
