@@ -36,7 +36,8 @@
           <div class="seg seg4" id="segReplay">
             <button data-v="20">1個月</button><button data-v="60">3個月</button><button data-v="120">半年</button><button data-v="240">一年</button></div></div>
         <div class="blk"><div class="lbl">尾巴長度 <b id="vTail"></b></div>
-          <input type="range" id="rTail" min="2" max="30" step="1"></div>
+          <input type="range" id="rTail" min="2" max="30" step="1">
+          <div class="seg" id="segFx" style="margin-top:6px"><button data-v="comet">彗星尾巴</button><button data-v="plain">一般細線</button></div></div>
         <div class="blk"><div class="lbl">顯示哪些主題</div>
           <select id="selShow">
             <option value="all">全部</option>
@@ -77,7 +78,7 @@
 
     <!-- 右（寬螢幕）或下：排行表 -->
     <section class="rtable card">
-      <div class="tt"><b>強弱排行</b> <span class="muted" id="tCount"></span> <span class="muted">・★＝最近 12 天內剛從左邊跨進「領先」</span></div>
+      <div class="tt"><b>強弱排行</b> <span class="muted" id="tCount"></span> <span class="muted">・★ 轉強＝最近 12 天內剛從左邊跨進「領先」（圖上蝌蚪頭外圍有水波）</span></div>
       <div class="table-wrap rtw">
         <table id="rt"><thead><tr id="rth"></tr></thead><tbody id="rtb"></tbody></table>
       </div>
@@ -87,7 +88,9 @@
   <section class="notes muted">
     <p><b>怎麼看</b>：每隻蝌蚪是一個主題。<b>橫軸「相對強弱」</b>＞100 代表最近比大盤強；<b>縱軸「動能」</b>＞100 代表相對強弱正在變強。
       右上「領先」＝比大盤強、還在加強；右下「轉弱」＝還比大盤強、但開始降溫；左下「落後」＝比大盤弱、還在變弱；左上「改善」＝還比大盤弱、但正在轉強。
-      典型的輪動會照 改善 → 領先 → 轉弱 → 落後 順時針轉。蝌蚪頭＝選定那天的位置，尾巴＝前幾天的軌跡；頭的大小＝近 20 日平均成交金額，外圍亮框＝量放大。</p>
+      典型的輪動會照 改善 → 領先 → 轉弱 → 落後 順時針轉。蝌蚪頭＝選定那天的位置，尾巴＝前幾天的軌跡；頭的大小＝近 20 日平均成交金額，外圍黃色亮框＝量放大，一圈圈往外擴散的水波＝★剛轉強。</p>
+    <p><b>排行表的軌跡欄位</b>（都看「尾巴長度」那段期間）：<b>距中心</b>＝頭離圖中心（100, 100）多遠，越遠越極端；<b>近期變化</b>＝相對強弱這段期間變了多少（正＝往右走）；
+      <b>朝右上速度</b>＝每天往右上角（領先方向）前進多少，往左下是負的，箭頭是移動方向；<b>直線度</b>＝頭尾直線距離 ÷ 實際走過的路程，1＝一路直衝，越小越在原地繞。</p>
     <p><b>族群指數</b>：和 XQ「台股精選主題」相同算法——當天有成交的成分股，漲跌幅（還原價）簡單平均，再一天一天累乘。每一檔份量一樣，檔數少的主題，一檔大漲大跌就會帶動整個主題，看圖時請留意名稱旁的檔數。
       <b>比較對象</b>：「全市場等權平均」＝全部上市櫃股票用同樣算法算出的指數（預設）；「加權指數」被台積電等權值股主導。</p>
     <p><b>相對強弱、動能的算法</b>：主題指數 ÷ 比較對象 → 指數平滑（週期 N 日）→ 和自己過去 N 日比，換算成標準分數（100＝平均，每 1 點＝1 個標準差）＝相對強弱；

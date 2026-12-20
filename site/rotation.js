@@ -9,10 +9,10 @@
 
   let D = null, L = 0, NAMES = {}, CHECK = null;
   const S = {
-    bench: 'ew', period: 60, replay: 20, tail: 10, show: 'rs', N: 15, vr: 1.5, vu: 33, labels: true,
+    bench: 'ew', period: 60, replay: 20, tail: 10, show: 'rs', N: 15, vr: 1.5, vu: 33, labels: true, fx: 'comet',
     pick: new Set(), pos: 0, playing: false, speed: 1, sel: null, sort: { key: 'x', dir: -1 }, open: new Set(),
   };
-  const SAVE = ['bench', 'period', 'replay', 'tail', 'show', 'N', 'vr', 'vu', 'labels', 'speed'];
+  const SAVE = ['bench', 'period', 'replay', 'tail', 'show', 'N', 'vr', 'vu', 'labels', 'speed', 'fx'];
   try {
     const sv = JSON.parse(localStorage.getItem('rot_settings') || '{}');
     for (const k of SAVE) if (k in sv) S[k] = sv[k];
@@ -76,7 +76,21 @@
     const hot = (isFinite(vr) && vr >= S.vr) || (nn > 0 && vu >= 1 && vu / nn * 100 >= S.vu);
     let star = false;
     if (isFinite(x) && x >= 100 && y >= 100 && i - 11 >= 0 && isFinite(g.x[i - 11]) && g.x[i - 11] < 100) star = true;
-    return { x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, star };
+    // 尾巴期間的軌跡：近期變化（相對強弱）、朝右上速度、直線度（算法同 mofi 排行表）
+    const tw = [];
+    for (let j = Math.max(0, i - S.tail + 1); j <= i; j++) if (isFinite(g.x[j]) && isFinite(g.y[j])) tw.push([g.x[j], g.y[j]]);
+    let delta = NaN, speed = NaN, ang = NaN, straight = NaN;
+    if (tw.length > 1) {
+      const dx = x - tw[0][0], dy = y - tw[0][1];
+      delta = dx;
+      speed = (dx + dy) / Math.SQRT2 / (tw.length - 1);
+      if (dx || dy) ang = Math.atan2(dy, dx) * 180 / Math.PI;
+      let path = 0;
+      for (let k = 1; k < tw.length; k++) path += Math.hypot(tw[k][0] - tw[k - 1][0], tw[k][1] - tw[k - 1][1]);
+      straight = path > 0 ? Math.hypot(dx, dy) / path : NaN;
+    }
+    const dist = Math.hypot(x - 100, y - 100);
+    return { x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, star, dist, delta, speed, ang, straight };
   }
   const startIdx = () => Math.max(0, L - S.replay);
 
@@ -91,8 +105,35 @@
   }
 
   // ---------- 畫圖 ----------
-  const cv = $('cv'), ctx = cv.getContext('2d');
+  const cv = $('cv'), out = cv.getContext('2d');
+  const base = document.createElement('canvas'), ctx = base.getContext('2d');   // 不動的部分先畫在這裡，再加上水波動畫
   let heads = [];   // 滑鼠判斷用：{t, px, py, r}
+  let ripples = [], rafId = 0;     // ★剛轉強的頭：外圍一圈一圈往外擴散的水波
+  function blit(now) {
+    const dpr = window.devicePixelRatio || 1;
+    out.setTransform(1, 0, 0, 1, 0, 0);
+    out.clearRect(0, 0, cv.width, cv.height);
+    out.drawImage(base, 0, 0);
+    if (!ripples.length) return;
+    out.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const t = (now || performance.now()) / 1600;
+    for (const w of ripples) {
+      out.globalAlpha = w.dim ? 0.25 : 1;
+      out.strokeStyle = w.col; out.lineWidth = 1.2;
+      out.beginPath(); out.arc(w.px, w.py, w.r + 3, 0, Math.PI * 2); out.stroke();     // 固定的一圈
+      for (let k = 0; k < 2; k++) {
+        const p = (t + k / 2 + w.seed) % 1;                    // 0 → 1：從頭往外擴散
+        out.globalAlpha = (w.dim ? 0.25 : 1) * Math.pow(1 - p, 1.6) * 0.9;
+        out.lineWidth = 0.8 + 1.8 * (1 - p);
+        out.beginPath(); out.arc(w.px, w.py, w.r + 3 + p * (w.r * 1.1 + 16), 0, Math.PI * 2); out.stroke();
+      }
+    }
+    out.globalAlpha = 1;
+  }
+  function animate(now) {
+    blit(now);
+    rafId = ripples.length ? requestAnimationFrame(animate) : 0;
+  }
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // 圖的大小：正方形，寬度不超過欄寬，高度讓圖和下方圖例剛好在第一個畫面內
   function fit() {
@@ -103,13 +144,20 @@
     const big = window.matchMedia('(min-width: 1900px)').matches;
     const h = Math.max(360, avail);
     w.style.height = `${h}px`;
-    w.style.width = big ? `${Math.round(h * 1.2)}px` : `${Math.max(320, Math.min(inner, h * 1.8))}px`;
+    if (big) {
+      // 寬螢幕：圖和排行表並排，圖的寬度讓出排行表需要的寬度（表格不用左右捲動）
+      const need = ($('rt').scrollWidth || 1100) + 40;
+      const room = window.innerWidth - 268 - 14 * 2 - 40 - 24 - need;
+      w.style.width = `${Math.round(Math.max(720, Math.min(h * 1.2, room)))}px`;
+    } else w.style.width = `${Math.max(320, Math.min(inner, h * 1.8))}px`;
   }
   function draw() {
     if (!D) return;
     const W = cv.clientWidth, H = cv.clientHeight, dpr = window.devicePixelRatio || 1;
     if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+    if (base.width !== cv.width || base.height !== cv.height) { base.width = cv.width; base.height = cv.height; }
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    const dark = document.documentElement.dataset.theme !== 'light';
     ctx.clearRect(0, 0, W, H);
     const C = { text: css('--text'), muted: css('--muted'), grid: css('--grid'), border: css('--border'), glow: css('--glow'), panel: css('--panel') };
     const QC = { lead: css('--q-lead'), weak: css('--q-weak'), lag: css('--q-lag'), impr: css('--q-impr') };
@@ -168,14 +216,15 @@
     ctx.fillText('動能 →（＞100 正在變強）', 0, 0); ctx.restore();
     // 日期浮水印
     ctx.globalAlpha = 0.22; ctx.fillStyle = C.text; ctx.font = `600 ${Math.max(16, big * 0.55)}px ${css('--mono')}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(ymd(D.dates[pos]), ml + pw / 2, mt + 26);
+    ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+    ctx.fillText(ymd(D.dates[pos]) + (S.playing ? ' ・ 回放中' : pos < L - 1 ? ' ・ 停在這天' : ''), ml + pw / 2, mt + 26);
     ctx.globalAlpha = 1;
 
     // 蝌蚪：頭的大小＝近 20 日平均成交金額（以最新一天、顯示中的主題最大值為基準）
     let amax = 1;
     for (const t of list) amax = Math.max(amax, avg(t.amt, L - 1, 20) || 0);
     const scale = Math.min(W, H) / 900;
-    heads = [];
+    heads = []; ripples = [];
     const items = list.map(t => ({ t, st: stats(t, pos) })).filter(o => o.st.q);
     // 選取的主題最後畫（在最上層）
     items.sort((a, b) => (a.t.code === S.sel) - (b.t.code === S.sel));
@@ -184,24 +233,55 @@
       const g = rrg(t), col = QC[st.q];
       const dim = S.sel && S.sel !== t.code;
       ctx.globalAlpha = dim ? 0.22 : 1;
-      // 尾巴（越舊越淡越細）
-      const pts = [];
-      for (let i = Math.max(0, pos - S.tail + 1); i <= pos; i++) if (isFinite(g.x[i]) && isFinite(g.y[i])) pts.push([X(g.x[i]), Y(g.y[i])]);
-      for (let k = 1; k < pts.length; k++) {
-        const f = k / (pts.length - 1 || 1);
-        ctx.strokeStyle = col; ctx.globalAlpha = (dim ? 0.22 : 1) * (0.15 + 0.75 * f);
-        ctx.lineWidth = (1 + 3 * f) * Math.max(0.8, scale);
-        ctx.beginPath(); ctx.moveTo(pts[k - 1][0], pts[k - 1][1]); ctx.lineTo(pts[k][0], pts[k][1]); ctx.stroke();
-      }
-      ctx.globalAlpha = dim ? 0.22 : 1;
       const [px, py] = [X(st.x), Y(st.y)];
       const r = (4 + 16 * Math.sqrt(Math.max(0, st.a20 || 0) / amax)) * Math.max(0.7, scale);
+      const pts = [];
+      for (let i = Math.max(0, pos - S.tail + 1); i <= pos; i++) if (isFinite(g.x[i]) && isFinite(g.y[i])) pts.push([X(g.x[i]), Y(g.y[i])]);
+      if (S.fx === 'comet' && pts.length > 1) {
+        // 彗星尾巴：沿著軌跡畫一串光點，越靠近頭越大越亮，越舊越細越淡
+        let total = 0; const segs = [];
+        for (let k = 1; k < pts.length; k++) { const len = Math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1]); segs.push(len); total += len; }
+        const stepPx = Math.max(1.5, r / 4);
+        let acc = 0;
+        if (dark) ctx.globalCompositeOperation = 'lighter';
+        ctx.fillStyle = col;
+        for (let k = 1; k < pts.length; k++) {
+          const n = Math.max(1, Math.ceil(segs[k - 1] / stepPx));
+          for (let j = 0; j < n; j++) {
+            const u = j / n, f = total > 0 ? (acc + segs[k - 1] * u) / total : 1;
+            const qx = pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, qy = pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u;
+            ctx.globalAlpha = (dim ? 0.2 : 1) * (dark ? 0.04 + 0.16 * f : 0.05 + 0.22 * f);
+            ctx.beginPath(); ctx.arc(qx, qy, Math.max(0.9, r * 0.85 * Math.pow(f, 1.2)), 0, Math.PI * 2); ctx.fill();
+          }
+          acc += segs[k - 1];
+        }
+        ctx.globalCompositeOperation = 'source-over';
+        // 中心一條細亮線，讓軌跡看得清楚
+        for (let k = 1; k < pts.length; k++) {
+          const f = k / (pts.length - 1);
+          ctx.strokeStyle = col; ctx.globalAlpha = (dim ? 0.2 : 1) * (0.2 + 0.6 * f); ctx.lineWidth = 0.8 + 1.4 * f;
+          ctx.beginPath(); ctx.moveTo(pts[k - 1][0], pts[k - 1][1]); ctx.lineTo(pts[k][0], pts[k][1]); ctx.stroke();
+        }
+      } else {
+        // 一般尾巴（越舊越淡越細）
+        for (let k = 1; k < pts.length; k++) {
+          const f = k / (pts.length - 1 || 1);
+          ctx.strokeStyle = col; ctx.globalAlpha = (dim ? 0.22 : 1) * (0.15 + 0.75 * f);
+          ctx.lineWidth = (1 + 3 * f) * Math.max(0.8, scale);
+          ctx.beginPath(); ctx.moveTo(pts[k - 1][0], pts[k - 1][1]); ctx.lineTo(pts[k][0], pts[k][1]); ctx.stroke();
+        }
+      }
+      ctx.globalAlpha = dim ? 0.22 : 1;
       if (st.hot) {
         ctx.strokeStyle = C.glow; ctx.lineWidth = 2.5; ctx.shadowColor = C.glow; ctx.shadowBlur = 10;
         ctx.beginPath(); ctx.arc(px, py, r + 3.5, 0, Math.PI * 2); ctx.stroke(); ctx.shadowBlur = 0;
       }
+      // 頭：同色光暈
+      if (S.fx === 'comet') { ctx.shadowColor = col; ctx.shadowBlur = dark ? 16 : 8; }
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
+      ctx.shadowBlur = 0;
       ctx.strokeStyle = C.panel; ctx.lineWidth = 1; ctx.stroke();
+      if (st.star) ripples.push({ px, py, r: st.hot ? r + 4 : r, col, dim, seed: (parseInt(t.code.slice(1), 10) % 7) / 7 });
       heads.push({ t, st, px, py, r });
       if (S.labels || S.sel === t.code) {
         const txt = `${t.name}(${st.nn})${st.star ? ' ★' : ''}`;
@@ -224,7 +304,10 @@
     const cnt = { lead: 0, impr: 0, lag: 0, weak: 0 };
     items.forEach(o => cnt[o.st.q]++);
     $('qLegend').innerHTML = QORDER.map(q => `<span><i style="background:${QC[q]}"></i>${Q[q]} ${cnt[q]}</span>`).join('') +
-      `<span><i style="background:transparent;border:2px solid ${C.glow}"></i>量放大</span><span class="muted">頭越大＝近 20 日成交金額越多</span>`;
+      `<span><i style="background:transparent;border:2px solid ${C.glow}"></i>量放大</span>` +
+      `<span><i style="background:transparent;border:1.5px dashed ${C.muted}"></i>水波＝★剛轉強</span><span class="muted">頭越大＝近 20 日成交金額越多</span>`;
+    if (ripples.length && !rafId) rafId = requestAnimationFrame(animate);
+    else blit();
   }
 
   // ---------- 排行表 ----------
@@ -232,12 +315,13 @@
   const cls = v => !isFinite(v) || v === 0 ? '' : v > 0 ? 'up' : 'down';
   const COLS = [
     { k: 'name', t: '主題（檔數）', l: true }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
+    { k: 'dist', t: '距中心' }, { k: 'delta', t: '近期變化' }, { k: 'speed', t: '朝右上速度' }, { k: 'straight', t: '直線度' }, { k: 'sig', t: '訊號' },
     { k: 'r1', t: '當日' }, { k: 'r5', t: '5日' }, { k: 'r20', t: '20日' }, { k: 'vr', t: '族群量比' }, { k: 'vus', t: '量增家數' },
     { k: 'a20', t: '20日均成交(億)' }, { k: 'mem', t: '成份', l: true, ns: true },
   ];
   function table() {
     const list = shown(), pos = S.pos;
-    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20 }; });
+    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20, dist: st.dist, delta: st.delta, speed: st.speed, straight: st.straight, sig: st.star ? 1 : 0 }; });
     const { key, dir } = S.sort;
     rows.sort((a, b) => {
       const va = a[key], vb = b[key];
@@ -252,15 +336,23 @@
       const qtag = st.q ? `<span class="qtag" style="color:${QC[st.q]};border:1px solid ${QC[st.q]}">${Q[st.q]}</span>` : '—';
       const vrh = isFinite(st.vr) ? `<span class="${st.vr >= S.vr ? 'hot' : ''}">${st.vr.toFixed(2)}</span>` : '—';
       const vuh = st.nn ? `<span class="${st.vu >= 1 && st.vu / st.nn * 100 >= S.vu ? 'hot' : ''}">${st.vu}/${st.nn}</span>` : '—';
-      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}" data-c="${t.code}"><td class="l">${t.name}<span class="muted">（${st.nn}）</span>${st.star ? ' <span class="star">★</span>' : ''}</td>` +
-        `<td class="l">${qtag}</td><td>${isFinite(st.x) ? st.x.toFixed(2) : '—'}</td><td>${isFinite(st.y) ? st.y.toFixed(2) : '—'}</td>` +
+      const f2 = v => isFinite(v) ? v.toFixed(2) : '—';
+      const sgn = (v, d) => isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}` : '—';
+      const arrow = isFinite(st.ang) ? ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'][((Math.round(st.ang / 45) % 8) + 8) % 8] : '';
+      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}${st.star ? ' sigrow' : ''}" data-c="${t.code}"><td class="l">${t.name}<span class="muted">（${st.nn}）</span></td>` +
+        `<td class="l">${qtag}</td><td>${f2(st.x)}</td><td>${f2(st.y)}</td>` +
+        `<td>${f2(st.dist)}</td><td class="${st.delta > 0 ? 'pos' : st.delta < 0 ? 'neg' : ''}">${sgn(st.delta, 2)}</td>` +
+        `<td class="${st.speed > 0 ? 'pos' : st.speed < 0 ? 'neg' : ''}">${sgn(st.speed, 3)} <span class="muted">${arrow}</span></td>` +
+        `<td class="${st.straight >= 0.8 ? 'pos' : ''}">${f2(st.straight)}</td>` +
+        `<td class="l">${st.star ? '<span class="star">★ 轉強</span>' : ''}</td>` +
         `<td class="${cls(st.r1)}">${pct(st.r1, 2)}</td><td class="${cls(st.r5)}">${pct(st.r5)}</td><td class="${cls(st.r20)}">${pct(st.r20)}</td>` +
         `<td>${vrh}</td><td>${vuh}</td><td>${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) : '—'}</td>` +
         `<td class="l"><button class="mem" data-m="${t.code}">${S.open.has(t.code) ? '收起' : '成份'}</button></td></tr>`;
       if (S.open.has(t.code)) h += `<tr class="sub"><td colspan="${COLS.length}" id="sub_${t.code}">${memHTML(t)}</td></tr>`;
     }
     $('rtb').innerHTML = h || `<tr><td class="l" colspan="${COLS.length}">沒有符合的主題${S.show === 'pick' ? '（請到「主題清單」勾選）' : ''}</td></tr>`;
-    $('tCount').textContent = `${rows.length} 個主題・${ymd(D.dates[pos])}`;
+    const ns = rows.filter(r => r.sig).length;
+    $('tCount').innerHTML = `${rows.length} 個主題・${ymd(D.dates[pos])}${ns ? `・<span class="star">★ ${ns} 個剛轉強</span>` : ''}`;
   }
 
   // 成分股：點「成份」時才讀各股 K 線檔（data/px/代號.json）
@@ -325,6 +417,7 @@
     $('vPeriod').textContent = `${S.period} 日`;
     $('vReplay').textContent = `${S.replay} 個交易日`;
     $('rTail').value = S.tail; $('vTail').textContent = `${S.tail} 日`;
+    $('segFx').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === S.fx));
     $('selShow').value = S.show; $('rN').value = S.N; $('nN').value = S.N;
     $('rowN').classList.toggle('hidden', !(S.show === 'amt' || S.show === 'rs'));
     $('nVr').value = S.vr; $('nVu').value = S.vu; $('cLabels').checked = S.labels;
@@ -371,6 +464,7 @@
     seg('segPeriod', v => { S.period = +v; });
     seg('segReplay', v => { S.replay = +v; if (S.pos < startIdx()) S.pos = startIdx(); });
     seg('segSpeed', v => { S.speed = +v; });
+    seg('segFx', v => { S.fx = v; });
     $('rTail').oninput = () => { S.tail = +$('rTail').value; $('vTail').textContent = `${S.tail} 日`; save(); draw(); };
     $('selShow').onchange = () => { S.show = $('selShow').value; save(); syncUI(); render(); };
     const setN = v => { S.N = Math.max(3, Math.min(200, Math.round(+v || 15))); $('rN').value = S.N; $('nN').value = S.N; save(); render(); };
@@ -475,7 +569,7 @@
     S.pos = L - 1;
     const n = D.themes.length, rows = D.themes.reduce((s, t) => s + t.members.length, 0);
     $('rMeta').textContent = `資料日期 ${ymd(D.dates[L - 1])} ・ 台股精選主題 ${n} 個（${rows.toLocaleString()} 筆成分股，來源 XQ）・ 每個交易日自動更新`;
-    bind(); syncUI(); fit(); render();
+    bind(); syncUI(); fit(); render(); fit(); draw();   // 第二次 fit：排行表畫好後才知道它要多寬
   }
   window.__rot = { get D() { return D; }, S, rrg, stats, shown };
   init();
