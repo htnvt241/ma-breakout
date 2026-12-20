@@ -81,7 +81,8 @@ for i in range(300):
     code = str(1101 + i * 7)
     market = i % 3 == 0
     name = names[i % len(names)] + ("" if i < len(names) else str(i // len(names)))
-    stocks.append([code, name, int(market), inds[i % len(inds)]])
+    tib = int(not market and i % 25 == 1)   # 部分上市股標成創新板
+    stocks.append([code, name, int(market), inds[i % len(inds)], "", tib])
     ds = days
     if i % 50 == 5:          # 新上市
         ds = days[len(days) - 300:]

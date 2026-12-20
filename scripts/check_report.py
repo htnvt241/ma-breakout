@@ -17,4 +17,6 @@ if c["new_big"]:
     for x in c["new_big"]:
         print(f"- {x['date']} {x['code']} {x['name']}：{x['ret'] * 100:+.1f}%")
     print()
+if c.get("new_tib_missing"):
+    print("**股票清單裡沒有任何創新板股票**：可能是證交所 ISIN 頁的格式改了（請檢查 scripts/build_data.py 的 parse_isin），或今天股票清單抓不到而沿用了舊清單。\n")
 print("網站仍已正常更新；完整檢查結果在網站最下方「資料檢查」。")

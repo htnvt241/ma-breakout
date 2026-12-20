@@ -150,7 +150,9 @@ class _Table(HTMLParser):
 
 
 def parse_isin(text, market):
-    """證交所 ISIN 頁：只取「股票」區段內 4 位數代號的普通股。"""
+    """證交所 ISIN 頁：取「股票」區段＋「創新板」區段內 4 位數代號的普通股。
+    創新板股票在 ISIN 頁是獨立的「創新板」區段（市場別「上市臺灣創新板」，名稱加註「-創」），
+    算作上市股，名稱去掉「-創」，另外用第 6 欄 tib＝1 標記。"""
     p = _Table()
     p.feed(text)
     out, section = [], ""
@@ -158,12 +160,15 @@ def parse_isin(text, market):
         if len(row) == 1 or (len(row) >= 1 and all(not c for c in row[1:])):
             section = row[0].strip()
             continue
-        if len(row) < 6 or section != "股票":
+        tib = "創新板" in section
+        if len(row) < 6 or not (section == "股票" or tib):
             continue
         m = re.match(r"^(\d{4})[\s　]+(.+)$", row[0])
         if not m:
             continue
         mk = row[3]
+        if tib and not row[5].strip().startswith("ES"):   # 創新板區段只取普通股（CFI 代碼 ES 開頭）
+            continue
         if market == 0 and not mk.startswith("上市"):
             continue
         if market == 1 and not mk.startswith("上櫃"):
@@ -174,7 +179,10 @@ def parse_isin(text, market):
         elif ind.endswith("業") and len(ind) > 2:     # 半導體業 → 半導體
             ind = ind[:-1]
         listed = row[2].strip().replace("/", "-") if re.match(r"^\d{4}/\d{2}/\d{2}$", row[2].strip()) else ""
-        out.append([m.group(1), m.group(2).strip(), market, ind, listed])
+        name = m.group(2).strip()
+        if tib:
+            name = re.sub(r"-?創$", "", name).rstrip("-")   # 巨鎧精密-創 → 巨鎧精密；發達-KY創 → 發達-KY
+        out.append([m.group(1), name, market, ind, listed, 1 if tib else 0])
     return out
 
 
@@ -185,7 +193,8 @@ def fetch_stock_list():
     def one(mode, market):
         r = http_get(f"https://isin.twse.com.tw/isin/C_public.jsp?strMode={mode}", timeout=120)
         part = parse_isin(r.content.decode("cp950", "replace"), market)
-        log(f"股票清單 {'上市' if market == 0 else '上櫃'}：{len(part)} 檔")
+        n_tib = sum(1 for x in part if x[5])
+        log(f"股票清單 {'上市' if market == 0 else '上櫃'}：{len(part)} 檔" + (f"（含創新板 {n_tib} 檔）" if market == 0 else ""))
         if len(part) < 300:
             raise RuntimeError(f"股票清單筆數異常（{len(part)}）")
         return part
@@ -430,7 +439,7 @@ def main():
     today_s = today.isoformat()
     try:
         cached = (prev_list or {}).get("all") or []
-        if prev_list and prev_list.get("list_date") == today_s and cached and len(cached[0]) >= 5 and not MOCK_DIR:
+        if prev_list and prev_list.get("list_date") == today_s and cached and len(cached[0]) >= 6 and not MOCK_DIR:
             stocks = prev_list.get("all") or prev_list["list"]
             list_date = today_s
             log(f"股票清單：沿用今天稍早抓的 {len(stocks)} 檔")
@@ -684,11 +693,12 @@ def main():
     for s in stocks:
         code, name, market, ind = s[:4]
         listed = s[4] if len(s) > 4 else ""
+        tib = s[5] if len(s) > 5 else 0
         rows = data.get(code)
         if not rows or len(rows) < 2:
             continue
         idx = len(stock_list)
-        stock_list.append([code, name, market, ind, listed])
+        stock_list.append([code, name, market, ind, listed, tib])
         dates = [r[0] for r in rows]
         raw_c = np.array([r[4] for r in rows])
         adj = np.array([r[5] for r in rows])
@@ -794,7 +804,7 @@ def main():
     with open(os.path.join(OUT, "data", "signals.json"), "w", encoding="utf-8") as fh:
         json.dump({"fields": fields, "rows": rows_out}, fh, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT, "data", "stocks.json"), "w", encoding="utf-8") as fh:
-        json.dump({"fields": ["code", "name", "market", "industry", "listed"], "list": stock_list,
+        json.dump({"fields": ["code", "name", "market", "industry", "listed", "tib"], "list": stock_list,
                    "list_date": list_date, "all": stocks},
                   fh, ensure_ascii=False, separators=(",", ":"))
 
@@ -821,10 +831,15 @@ def main():
     recent = set(cal[-5:])
     new_big = [x for x in flags if (x["code"], x["date"]) not in old_keys and x["date"] in recent]
     new_reused = [c for c in reused if c not in old_reused]
+    # 創新板：股票清單裡一檔都沒有，多半是證交所改了 ISIN 頁格式 → 第一次發生時通知
+    tib_n = sum(1 for s in stocks if len(s) > 5 and s[5])
+    tib_missing = tib_n == 0
+    new_tib_missing = tib_missing and not prev_check.get("tib_missing")
     check = {
         "generated": meta["generated"],
         "last_date": last_date,
-        "status": "problem" if (new_big or new_reused) else "ok",
+        "status": "problem" if (new_big or new_reused or new_tib_missing) else "ok",
+        "tib": tib_n, "tib_missing": tib_missing, "new_tib_missing": new_tib_missing,
         "fresh": fresh, "total": len(stocks),
         "reused": reused, "nodata": nodata,
         "big": flags, "new_big": new_big, "new_reused": new_reused,

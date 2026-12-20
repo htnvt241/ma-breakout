@@ -122,6 +122,7 @@ table#tbl { width: 100%; border-collapse: collapse; font-size: 13px; white-space
 #tbl th.sorted { color: var(--accent); }
 #tbl td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); font-family: var(--mono); }
 #tbl td.name { font-family: inherit; font-weight: 600; }
+#tbl td.name .tib { display: inline-block; font-size: 10.5px; font-weight: 400; line-height: 1; padding: 2px 4px; margin-left: 3px; border-radius: 4px; border: 1px solid var(--muted, #888); color: var(--muted, #888); vertical-align: 1px; }
 #tbl td.ind { font-family: inherit; color: var(--muted); font-size: 12px; }
 #tbl tbody tr { cursor: pointer; }
 #tbl tbody tr:hover { background: var(--panel2); }

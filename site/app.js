@@ -41,7 +41,7 @@
   const COLS = [
     { k: 'd', t: '訊號日', l: 1, f: s => dShort(s.d) },
     { k: 'code', t: '代號', l: 1, f: s => `<b>${s.code}</b>` },
-    { k: 'name', t: '公司', l: 1, cls: 'name', f: s => s.name, cmp: (a, b) => collator.compare(a.name, b.name) },
+    { k: 'name', t: '公司', l: 1, cls: 'name', f: s => s.name + (s.tib ? ' <span class="tib" title="創新板（上市）">創</span>' : ''), cmp: (a, b) => collator.compare(a.name, b.name) },
     { k: 'ind', t: '產業', l: 1, cls: 'ind', f: s => s.ind, cmp: (a, b) => collator.compare(a.ind, b.ind) },
     { k: 't', t: '類型', l: 1, f: badge, val: s => s.t * 100 + s.k },
     { k: 'c', t: '收盤', f: s => String(+s.c.toFixed(2)) },
@@ -82,7 +82,7 @@
       const o = {};
       F.forEach((f, i) => { o[f] = r[i]; });
       const st = list[o.s];
-      o.code = st[0]; o.name = st[1]; o.market = st[2]; o.ind = st[3];
+      o.code = st[0]; o.name = st[1]; o.market = st[2]; o.ind = st[3]; o.tib = st[5] ? 1 : 0;
       return o;
     });
     const bd = META.bench;
@@ -122,7 +122,7 @@
     if (ty === 'again' && s.t === 2) return false;
     if (ty === 'cont' && s.k < Math.max(2, +$('fN').value || 2)) return false;
     const mk = $('fMarket').value;
-    if (mk !== '' && s.market !== +mk) return false;
+    if (mk === 'tib' ? !s.tib : (mk !== '' && s.market !== +mk)) return false;
     const q = $('fQ').value.trim();
     if (q && !s.code.startsWith(q) && !s.name.includes(q)) return false;
     return true;
@@ -389,7 +389,7 @@
     $('chartCard').classList.remove('hidden');
     curSig = s;
     $('cTitle').textContent = `${s.code} ${s.name}`;
-    $('cTag').textContent = `${s.market ? '上櫃' : '上市'} ・ ${s.ind}`;
+    $('cTag').textContent = `${s.market ? '上櫃' : (s.tib ? '上市・創新板' : '上市')} ・ ${s.ind}`;
     $('cFacts').innerHTML =
       `<span>訊號日 <b>${s.d}</b></span><span>收盤 <b>${num(s.c)}</b></span><span>成交額 <b>${amtFmt(s.amt)}</b></span>` +
       `<span>${badge(s)}</span><span>+5日 ${pctSpan(s.r5)}</span><span>+10日 ${pctSpan(s.r10)}</span><span>+20日 ${pctSpan(s.r20)}</span>` +
