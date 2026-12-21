@@ -74,7 +74,7 @@
 .rtip .tr { display: flex; justify-content: space-between; gap: 18px; }
 .rtip .tr > span { color: var(--muted); }
 .rtip .tr b { font-family: var(--mono); font-weight: 600; white-space: nowrap; }
-.rtip .tq { margin-top: 3px; } .rtip .star, .rtip .hot { color: var(--glow); }
+.rtip .tq { margin-top: 3px; } .rtip .hot { color: var(--glow); }
 .rtip .tmore { margin-top: 5px; color: var(--muted); font-size: 12px; }
 .qlegend { display: flex; flex-wrap: wrap; gap: 6px 22px; justify-content: center; font-size: 12.5px; margin-top: 6px; }
 .qlegend i { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 5px; vertical-align: -1px; }
@@ -91,7 +91,6 @@ table#rt { width: 100%; border-collapse: collapse; font-size: 13px; white-space:
 #rt tr.sel td { background: color-mix(in srgb, var(--accent) 14%, transparent); }
 #rt tr.main:hover td { background: var(--panel2); cursor: pointer; }
 #rt .qtag { font-family: inherit; font-size: 12px; padding: 1px 6px; border-radius: 4px; }
-#rt .star { color: var(--glow); }
 #rt .hot { color: var(--glow); font-weight: 600; }
 #rt button.mem { padding: 1px 8px; font-size: 12px; }
 #rt tr.sub td { background: var(--panel2); padding: 6px 10px 10px; }
@@ -101,7 +100,6 @@ table#rt { width: 100%; border-collapse: collapse; font-size: 13px; white-space:
 .memt .l { text-align: left; }
 #rt td.pos { color: #2ec4b6; } #rt td.neg { color: var(--muted); }
 [data-theme="light"] #rt td.pos { color: #0f8f84; }
-#rt tr.sigrow td { background: color-mix(in srgb, var(--q-lead) 7%, transparent); }
 #rt tr.sel td { background: color-mix(in srgb, var(--accent) 16%, transparent); }
 
 /* 成分股視窗 */

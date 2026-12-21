@@ -3,7 +3,7 @@
 (function () {
   'use strict';
   const $ = id => document.getElementById(id);
-  const MOMP = { 20: 5, 60: 15, 120: 30, 240: 60 };   // 動能回看天數
+  const MOMP = { 60: 15, 90: 22, 120: 30, 240: 60 };   // 動能回看天數
   const Q = { lead: '領先', weak: '轉弱', lag: '落後', impr: '改善' };
   const QORDER = ['lead', 'impr', 'lag', 'weak'];
 
@@ -91,8 +91,6 @@
     const ret = k => i - k >= 0 ? t.idx[i] / t.idx[i - k] - 1 : NaN;
     const vu = t.vu[i], nn = t.n[i];
     const hot = (isFinite(vr) && vr >= S.vr) || (nn > 0 && vu >= 1 && vu / nn * 100 >= S.vu);
-    let star = false;
-    if (isFinite(x) && x >= 100 && y >= 100 && i - 11 >= 0 && isFinite(g.x[i - 11]) && g.x[i - 11] < 100) star = true;
     // 尾巴期間的軌跡：近期變化（相對強弱）、朝右上速度、直線度（算法同 mofi 排行表）
     const tw = [];
     for (let j = Math.max(0, i - S.tail + 1); j <= i; j++) if (isFinite(g.x[j]) && isFinite(g.y[j])) tw.push([g.x[j], g.y[j]]);
@@ -108,7 +106,7 @@
     }
     const dist = Math.hypot(x - 100, y - 100);
     const rk0 = rank120(i), rk = rk0.m.get(t.code) ?? NaN;
-    return { rk, rkN: rk0.total, top: rk <= RANK_TOP, x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, star, dist, delta, speed, ang, straight };
+    return { rk, rkN: rk0.total, top: rk <= RANK_TOP, x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, dist, delta, speed, ang, straight };
   }
   const startIdx = () => Math.max(0, L - S.replay);
 
@@ -125,33 +123,12 @@
 
   // ---------- 畫圖 ----------
   const cv = $('cv'), out = cv.getContext('2d');
-  const base = document.createElement('canvas'), ctx = base.getContext('2d');   // 不動的部分先畫在這裡，再加上水波動畫
+  const base = document.createElement('canvas'), ctx = base.getContext('2d');   // 先畫在這裡，再一次貼到畫面上
   let heads = [];   // 滑鼠判斷用：{t, px, py, r}
-  let ripples = [], rafId = 0;     // ★剛轉強的頭：外圍一圈一圈往外擴散的水波
-  function blit(now) {
-    const dpr = window.devicePixelRatio || 1;
+  function blit() {
     out.setTransform(1, 0, 0, 1, 0, 0);
     out.clearRect(0, 0, cv.width, cv.height);
     out.drawImage(base, 0, 0);
-    if (!ripples.length) return;
-    out.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const t = (now || performance.now()) / 1600;
-    for (const w of ripples) {
-      out.globalAlpha = w.dim ? 0.25 : 1;
-      out.strokeStyle = w.col; out.lineWidth = 1.2;
-      out.beginPath(); out.arc(w.px, w.py, w.r + 3, 0, Math.PI * 2); out.stroke();     // 固定的一圈
-      for (let k = 0; k < 2; k++) {
-        const p = (t + k / 2 + w.seed) % 1;                    // 0 → 1：從頭往外擴散
-        out.globalAlpha = (w.dim ? 0.25 : 1) * Math.pow(1 - p, 1.6) * 0.9;
-        out.lineWidth = 0.8 + 1.8 * (1 - p);
-        out.beginPath(); out.arc(w.px, w.py, w.r + 3 + p * (w.r * 1.1 + 16), 0, Math.PI * 2); out.stroke();
-      }
-    }
-    out.globalAlpha = 1;
-  }
-  function animate(now) {
-    blit(now);
-    rafId = ripples.length ? requestAnimationFrame(animate) : 0;
   }
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
   // 圖的大小：正方形，寬度不超過欄寬，高度讓圖和下方圖例剛好在第一個畫面內
@@ -243,7 +220,7 @@
     let amax = 1;
     for (const t of list) amax = Math.max(amax, avg(t.amt, L - 1, 20) || 0);
     const scale = Math.min(W, H) / 900;
-    heads = []; ripples = [];
+    heads = [];
     const items = list.map(t => ({ t, st: stats(t, pos) })).filter(o => o.st.q);
     // 選取的主題最後畫（在最上層）
     items.sort((a, b) => (a.t.code === S.sel) - (b.t.code === S.sel));
@@ -300,10 +277,9 @@
       ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
       ctx.shadowBlur = 0;
       ctx.strokeStyle = C.panel; ctx.lineWidth = 1; ctx.stroke();
-      if (st.star) ripples.push({ px, py, r: st.hot ? r + 4 : r, col, dim, seed: (parseInt(t.code.slice(1), 10) % 7) / 7 });
       heads.push({ t, st, px, py, r, pts, col, dim });
       if (S.labels || S.sel === t.code) {
-        const txt = `${st.top ? '◆' : ''}${t.name}(${st.nn})${st.star ? ' ★' : ''}`;
+        const txt = `${st.top ? '◆' : ''}${t.name}(${st.nn})`;
         ctx.font = `${S.sel === t.code ? 700 : 600} ${Math.round(12.5 * Math.max(0.9, scale))}px sans-serif`;
         const tw = ctx.measureText(txt).width, th = 15;
         const cand = [[px + r + 4, py - th / 2], [px - r - 4 - tw, py - th / 2], [px - tw / 2, py - r - 3 - th], [px - tw / 2, py + r + 3]];
@@ -325,23 +301,22 @@
     $('qLegend').innerHTML = QORDER.map(q => `<span><i style="background:${QC[q]}"></i>${Q[q]} ${cnt[q]}</span>`).join('') +
       `<span><i style="background:transparent;border:2px solid ${C.glow}"></i>量放大</span>` +
       `<span style="color:${css('--hl')}">◆＝120 日強度前 ${RANK_TOP} 名（回測有效）</span>` +
-      `<span><i style="background:transparent;border:1.5px dashed ${C.muted}"></i>水波＝★剛轉強（僅提示，回測沒有預測力）</span><span class="muted">頭越大＝近 20 日成交金額越多</span>`;
-    if (ripples.length && !rafId) rafId = requestAnimationFrame(animate);
-    else blit();
+      `<span class="muted">頭越大＝近 20 日成交金額越多</span>`;
+    blit();
   }
 
   // ---------- 排行表 ----------
   const pct = (v, d = 1) => isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%` : '—';
   const cls = v => !isFinite(v) || v === 0 ? '' : v > 0 ? 'up' : 'down';
   const COLS = [
-    { k: 'name', t: '主題（檔數）', l: true }, { k: 'rk', t: '120日排名' }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
-    { k: 'dist', t: '距中心' }, { k: 'delta', t: '近期變化' }, { k: 'speed', t: '朝右上速度' }, { k: 'straight', t: '直線度' }, { k: 'sig', t: '訊號' },
+    { k: 'name', t: '主題（檔數）', l: true }, { k: 'rk', t: '120日<br>排名' }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
+    { k: 'dist', t: '距中心' }, { k: 'delta', t: '近期變化' }, { k: 'speed', t: '朝右上速度' }, { k: 'straight', t: '直線度' },
     { k: 'r1', t: '當日' }, { k: 'r5', t: '5日' }, { k: 'r20', t: '20日' }, { k: 'vr', t: '族群量比' }, { k: 'vus', t: '量增家數' },
-    { k: 'a20', t: '20日均成交(億)' }, { k: 'mem', t: '成份', l: true, ns: true },
+    { k: 'a20', t: '20日均<br>成交(億)' }, { k: 'mem', t: '成份', l: true, ns: true },
   ];
   function table() {
     const list = shown(), pos = S.pos;
-    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, rk: st.rk, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20, dist: st.dist, delta: st.delta, speed: st.speed, straight: st.straight, sig: st.star ? 1 : 0 }; });
+    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, rk: st.rk, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20, dist: st.dist, delta: st.delta, speed: st.speed, straight: st.straight }; });
     const { key, dir } = S.sort;
     rows.sort((a, b) => {
       const va = a[key], vb = b[key];
@@ -360,22 +335,20 @@
       const f2 = v => isFinite(v) ? v.toFixed(2) : '—';
       const sgn = (v, d) => isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}` : '—';
       const arrow = isFinite(st.ang) ? ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'][((Math.round(st.ang / 45) % 8) + 8) % 8] : '';
-      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}${st.star ? ' sigrow' : ''}" data-c="${t.code}"><td class="l">${st.top ? '<span class="hlt">◆</span> ' : ''}${t.name}<span class="muted">（${st.nn}）</span></td>` +
+      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}" data-c="${t.code}"><td class="l">${st.top ? '<span class="hlt">◆</span> ' : ''}${t.name}<span class="muted">（${st.nn}）</span></td>` +
         `<td class="${st.top ? 'hlt' : ''}">${isFinite(st.rk) ? st.rk : '—'}</td>` +
         `<td class="l">${qtag}</td><td>${f2(st.x)}</td><td>${f2(st.y)}</td>` +
         `<td>${f2(st.dist)}</td><td class="${st.delta > 0 ? 'pos' : st.delta < 0 ? 'neg' : ''}">${sgn(st.delta, 2)}</td>` +
         `<td class="${st.speed > 0 ? 'pos' : st.speed < 0 ? 'neg' : ''}">${sgn(st.speed, 3)} <span class="muted">${arrow}</span></td>` +
         `<td class="${st.straight >= 0.8 ? 'pos' : ''}">${f2(st.straight)}</td>` +
-        `<td class="l">${st.star ? '<span class="star">★ 轉強</span>' : ''}</td>` +
         `<td class="${cls(st.r1)}">${pct(st.r1, 2)}</td><td class="${cls(st.r5)}">${pct(st.r5)}</td><td class="${cls(st.r20)}">${pct(st.r20)}</td>` +
         `<td>${vrh}</td><td>${vuh}</td><td>${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) : '—'}</td>` +
         `<td class="l"><button class="mem" data-m="${t.code}">${S.open.has(t.code) ? '收起' : '成份'}</button></td></tr>`;
       if (S.open.has(t.code)) h += `<tr class="sub"><td colspan="${COLS.length}" id="sub_${t.code}">${memHTML(t)}</td></tr>`;
     }
     $('rtb').innerHTML = h || `<tr><td class="l" colspan="${COLS.length}">沒有符合的主題${S.show === 'pick' ? '（請到「主題清單」勾選）' : ''}</td></tr>`;
-    const ns = rows.filter(r => r.sig).length;
     const nt = rows.filter(r => r.st.top).length;
-    $('tCount').innerHTML = `${rows.length} 個主題・${ymd(D.dates[pos])}・<span class="hlt">◆ 120 日強度前 ${RANK_TOP} 名 ${nt} 個</span>${ns ? `・<span class="star">★ ${ns} 個剛轉強</span>` : ''}`;
+    $('tCount').innerHTML = `${rows.length} 個主題・${ymd(D.dates[pos])}・<span class="hlt">◆ 120 日強度前 ${RANK_TOP} 名 ${nt} 個</span>`;
   }
 
   // 成分股：點「成份」時才讀各股 K 線檔（data/px/代號.json）
@@ -604,7 +577,6 @@
         `<div class="tr"><span>近 20 日均額</span><b>${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) + ' 億' : '—'}</b></div>` +
         `<div class="tq" style="color:${qcol}">● ${Q[st.q]}</div>` +
         (st.top ? `<div class="tq hlt">◆ 120 日強度前 ${RANK_TOP} 名（回測有效）</div>` : '') +
-        (st.star ? '<div class="tq star">★ 剛轉強進入領先（僅提示，回測沒有預測力）</div>' : '') +
         (st.hot ? '<div class="tq hot">◎ 量放大</div>' : '') +
         `<div class="tmore">▸ 點一下看成分股</div>`;
       tip.classList.remove('hidden');
@@ -662,7 +634,7 @@
     L = D.dates.length;
     try { const st = await (await fetch('data/stocks.json')).json(); for (const s of st.list) NAMES[s[0]] = s[1]; } catch (e) {}
     if (!D.bench.twii) { S.bench = 'ew'; $('segBench').querySelector('[data-v=twii]').disabled = true; }
-    if (![20, 60, 120, 240].includes(S.period)) S.period = 60;
+    if (![60, 90, 120, 240].includes(S.period)) S.period = 120;
     if (![20, 60, 120, 240].includes(S.replay)) S.replay = 20;
     S.pos = L - 1;
     const n = D.themes.length, rows = D.themes.reduce((s, t) => s + t.members.length, 0);
