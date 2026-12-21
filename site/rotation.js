@@ -615,6 +615,8 @@
     if (c.status !== 'ok') { $('checkBody').innerHTML = `<p>這次產生失敗（${esc(c.note || '')}），${c.status === 'reused' ? '顯示的是前一版資料' : '暫時無法顯示'}。</p>`; return; }
     let h = `<p>名單：${c.themes} 個主題、${c.rows.toLocaleString()} 筆成分股（來源：XQ「台股精選主題」，檔案 themes/xq_themes.csv）。資料到 ${c.last}。</p>`;
     h += `<p>自我檢查：最新一天各主題的漲跌幅，用另一種寫法逐檔獨立重算，不一致 <b>${c.self_bad}</b> 個主題（應該是 0）。</p>`;
+    if (c.rank_diff != null) h += `<p>訊號清單的「主題強度排名」（用完整歷史另外算）和本頁最新一天的 120 日排名：名次不同 <b>${c.rank_diff}</b> 個主題、前 20 名不同 <b>${c.top20_diff}</b> 個（應該都是 0）${c.rank_diff ? '：' + c.rank_diff_names.map(esc).join('、') : ''}。</p>`;
+    if (c.rank_error) h += `<p class="warn">主題強度排名這次產生失敗：${esc(c.rank_error)}（訊號清單的主題兩欄暫時空白）</p>`;
     h += `<p>名單裡有、但網站沒有價格資料（不算進族群指數）：${c.missing.length} 筆` +
       (c.missing.length ? '（' + c.missing.map(x => `${esc(x.theme)}：${x.code} ${esc(x.name)}`).join('、') + '）' : '') + '</p>';
     h += `<p>名單上的名稱和最新名稱不同（可能改名，只是提醒，不影響計算）：${c.renamed.length} 筆` +

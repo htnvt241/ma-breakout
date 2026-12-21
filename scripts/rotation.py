@@ -194,3 +194,96 @@ def compute(data, stocks, cal, twii_rows, themes_path, log=print):
              "empty": empty, "self_bad": prev_bad, "twii": bool(twii), "last": cal[-1],
              "jumps": [dict(j, name=info[j["code"]][1] if j["code"] in info else "") for j in jumps]}
     return web, check
+
+
+# ---------------------------------------------------------------- 訊號清單用：每天每個主題的「120 日強度排名」
+RANK_N = 120   # 和網頁產業輪動圖的 ◆ 相同：120 日週期、和全市場等權平均比
+
+
+def _ema(a, n):
+    k = 2 / (n + 1)
+    out = np.empty(len(a))
+    out[0] = a[0]
+    for i in range(1, len(a)):
+        out[i] = a[i] * k + out[i - 1] * (1 - k)
+    return out
+
+
+def _roll_z(a, n):
+    """100 + (今天 − 過去 n 日平均) ÷ 過去 n 日標準差（樣本標準差）；和 site/rotation.js 的 rollZ(center=true) 相同。"""
+    out = np.full(len(a), np.nan)
+    if len(a) < n:
+        return out
+    w = np.lib.stride_tricks.sliding_window_view(a, n)
+    ok = np.all(np.isfinite(w), axis=1)
+    m = w.mean(axis=1)
+    sd = w.std(axis=1, ddof=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        z = np.where(sd > 0, 100 + (a[n - 1:] - m) / sd, 100.0)
+    out[n - 1:] = np.where(ok, z, np.nan)
+    return out
+
+
+def strength_x(idx, bench, n=RANK_N):
+    """橫軸「相對強弱」：主題指數 ÷ 比較對象 → n 日指數平滑 → 和自己過去 n 日比的標準分數。"""
+    return _roll_z(_ema(np.asarray(idx, float) / np.asarray(bench, float), n), n)
+
+
+def rank_matrix(idx_list, n_list, bench):
+    """每天把有成分股資料（n > 0）、相對強弱算得出來的主題由強到弱排名；0＝當天沒有排名。"""
+    X = np.vstack([strength_x(ix, bench) for ix in idx_list])
+    NN = np.vstack(n_list)
+    ok = np.isfinite(X) & (NN > 0)
+    key = np.where(ok, -X, np.inf)
+    rk = np.argsort(np.argsort(key, axis=0, kind="stable"), axis=0, kind="stable") + 1
+    return np.where(ok, rk, 0).astype(np.int16)
+
+
+def rank_history(data, stocks, cal, themes_path, log=print):
+    """用完整歷史（不只網頁的 900 天）算每個主題每天的 120 日強度排名，給訊號清單的「主題強度排名」欄用。
+
+    回傳 (主題名稱 list, 排名矩陣 [主題, 交易日]（0＝沒有排名）, {代號: [主題序號...]})。"""
+    themes = load_themes(themes_path)
+    cal = list(cal)
+    n = len(cal)
+    cal_idx = {d: i for i, d in enumerate(cal)}
+    info = {s[0]: s for s in stocks}
+    ser = {}
+    for code, rows in data.items():
+        listed = info[code][4] if code in info and len(info[code]) > 4 else ""
+        ser[code] = stock_series(rows, cal_idx, listed, n)
+    rets = np.vstack([s[0] for s in ser.values()])
+    cnt = np.sum(~np.isnan(rets), axis=0)
+    with np.errstate(invalid="ignore"):
+        ew = chain(np.where(cnt > 0, np.nansum(rets, axis=0) / np.maximum(cnt, 1), np.nan))
+    idx_list, n_list, mem_of = [], [], {}
+    for g, t in enumerate(themes):
+        mem = [c for c, _ in t["members"] if c in ser]
+        for c, _ in t["members"]:
+            mem_of.setdefault(c, []).append(g)
+        if mem:
+            m = np.vstack([ser[c][0] for c in mem])
+            k = np.sum(~np.isnan(m), axis=0)
+            with np.errstate(invalid="ignore"):
+                r = np.where(k > 0, np.nansum(m, axis=0) / np.maximum(k, 1), np.nan)
+            nn = np.sum([ser[c][2] for c in mem], axis=0)
+        else:
+            r, nn = np.full(n, np.nan), np.zeros(n, dtype=int)
+        idx_list.append(chain(r))
+        n_list.append(nn)
+    rank = rank_matrix(idx_list, n_list, ew)
+    names = [t["name"].replace("mini -LED", "mini-LED") for t in themes]
+    log(f"主題強度排名：{len(names)} 個主題、{n} 個交易日（{cal[0]} ~ {cal[-1]}），最新一天有排名 {int((rank[:, -1] > 0).sum())} 個")
+    return names, rank, mem_of
+
+
+def rank_check(rank, web, names):
+    """自我檢查：訊號清單用的排名（完整歷史）和網頁產業輪動圖（rot.json 的 900 天）在最新一天是否一致。"""
+    bench = np.array(web["bench"]["ew"], float)
+    web_rank = rank_matrix([np.array(t["idx"], float) for t in web["themes"]],
+                           [np.array(t["n"]) for t in web["themes"]], bench)[:, -1]
+    full = rank[:, -1]
+    diff = [names[g] for g in range(len(names)) if int(full[g]) != int(web_rank[g])]
+    top_a = {g for g in range(len(names)) if 0 < full[g] <= 20}
+    top_b = {g for g in range(len(names)) if 0 < web_rank[g] <= 20}
+    return {"rank_diff": len(diff), "rank_diff_names": diff[:10], "top20_diff": len(top_a ^ top_b)}

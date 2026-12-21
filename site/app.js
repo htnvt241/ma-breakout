@@ -12,7 +12,7 @@
   };
   const collator = new Intl.Collator('zh-Hant-TW-u-co-stroke');
 
-  let META, STOCKS, SIGS, BENCH = null;
+  let META, STOCKS, SIGS, BENCH = null, THEMES = [];
   let view = [];          // 篩選＋排序後的訊號
   let sel = 0, page = 0, tableH = 0;
   let sortKey = 'd', sortDir = -1;
@@ -47,9 +47,8 @@
     { k: 'c', t: '收盤', f: s => String(+s.c.toFixed(2)) },
     { k: 'chg', t: '當日漲幅', f: s => pctSpan(s.chg) },
     { k: 'amt', t: '成交額', f: s => amtFmt(s.amt) },
-    { k: 'm5', t: '5MA 5日', f: s => pct(s.m5, 2) },
-    { k: 'm10', t: '10MA 5日', f: s => pct(s.m10, 2) },
-    { k: 'm20', t: '20MA 5日', f: s => pct(s.m20, 2) },
+    { k: 'rk', t: '主題強度<br>排名', c: 1, cls: 'rk', f: rkCell, val: s => s.rk },
+    { k: 'th', t: '主題', l: 1, cls: 'th', f: thCell, val: s => s.th1 },
     { k: 'r5', t: '+5日', f: s => pctSpan(s.r5) },
     { k: 'r10', t: '+10日', f: s => pctSpan(s.r10) },
     { k: 'r20', t: '+20日', f: s => pctSpan(s.r20) },
@@ -57,6 +56,17 @@
     { k: 'hi', t: '至今最高', f: s => pctSpan(s.hi) },
     { k: 'lo', t: '至今最低', f: s => pctSpan(s.lo) },
   ];
+  // 主題強度排名：訊號當天、股票所屬主題中最好的 120 日強度名次（和產業輪動圖的 ◆ 相同）；前 20 名加 ◆
+  const RANK_TOP = 20;
+  function rkCell(s) {
+    if (!s.rk) return '<span class="muted">—</span>';
+    return s.rk <= RANK_TOP ? `<span class="hl">◆ ${s.rk}</span>` : `<span class="muted">${s.rk}</span>`;
+  }
+  function thCell(s) {
+    if (!s.th.length) return '<span class="muted">—</span>';
+    const tip = s.th.map(([g, r]) => `${THEMES[g]}　${r ? (r <= RANK_TOP ? '◆ ' : '第 ') + r + (r <= RANK_TOP ? '' : ' 名') : '沒有排名'}`).join('\n');
+    return `<span title="${tip}">${THEMES[s.th[0][0]]}${s.th.length > 1 ? `<span class="muted"> +${s.th.length - 1}</span>` : ''}</span>`;
+  }
   function badge(s) {
     if (s.t === 2) return `<span class="badge cont">連續 ${s.k} 天</span>`;
     return `<span class="badge ${s.t === 1 ? 'again' : ''}">${TYPE[s.t]}</span>`;
@@ -78,11 +88,15 @@
       return;
     }
     const F = SIGS.fields, list = STOCKS.list;
+    THEMES = SIGS.themes || [];
     SIGS = SIGS.rows.map(r => {
       const o = {};
       F.forEach((f, i) => { o[f] = r[i]; });
       const st = list[o.s];
       o.code = st[0]; o.name = st[1]; o.market = st[2]; o.ind = st[3]; o.tib = st[5] ? 1 : 0;
+      o.th = o.th || [];
+      o.rk = o.th.length && o.th[0][1] ? o.th[0][1] : null;           // 沒有主題或沒有排名＝空值（排序時永遠在最後）
+      o.th1 = o.th.length ? THEMES[o.th[0][0]] : null;
       return o;
     });
     const bd = META.bench;
@@ -121,6 +135,7 @@
     if (ty === 'first' && s.t !== 0) return false;
     if (ty === 'again' && s.t === 2) return false;
     if (ty === 'cont' && s.k < Math.max(2, +$('fN').value || 2)) return false;
+    if ($('fTheme').value === 'top' && !(s.rk && s.rk <= RANK_TOP)) return false;
     const mk = $('fMarket').value;
     if (mk === 'tib' ? !s.tib : (mk !== '' && s.market !== +mk)) return false;
     const q = $('fQ').value.trim();
@@ -217,7 +232,7 @@
   function renderHead() {
     $('thead').innerHTML = COLS.map(c => {
       const on = c.k === sortKey;
-      return `<th data-k="${c.k}" class="${c.l ? 'l' : ''} ${on ? 'sorted' : ''}">${c.t}${on ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
+      return `<th data-k="${c.k}" class="${c.l ? 'l' : c.c ? 'c' : ''} ${on ? 'sorted' : ''}">${c.t}${on ? (sortDir > 0 ? ' ▲' : ' ▼') : ''}</th>`;
     }).join('');
   }
 
@@ -466,7 +481,7 @@
 
   // ---------- 事件
   function bindUI() {
-    ['fFrom', 'fTo', 'fMarket'].forEach(id => $(id).addEventListener('change', () => refresh(true)));
+    ['fFrom', 'fTo', 'fMarket', 'fTheme'].forEach(id => $(id).addEventListener('change', () => refresh(true)));
     $('fType').addEventListener('change', () => {
       $('fNWrap').classList.toggle('hidden', $('fType').value !== 'cont');
       refresh(true);
@@ -485,7 +500,7 @@
       if (!th) return;
       const k = th.dataset.k;
       if (k === sortKey) sortDir = -sortDir;
-      else { sortKey = k; sortDir = ['d', 'r5', 'r10', 'r20', 'rn', 'hi', 'chg', 'amt', 'm5', 'm10', 'm20', 't'].includes(k) ? -1 : 1; }
+      else { sortKey = k; sortDir = ['d', 'r5', 'r10', 'r20', 'rn', 'hi', 'chg', 'amt', 't'].includes(k) ? -1 : 1; }
       refresh(false);   // 換排序就回到第一筆
     });
     $('tbody').addEventListener('click', e => {

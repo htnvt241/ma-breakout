@@ -14,6 +14,7 @@
 body { margin: 0; background: var(--bg); color: var(--text);
   font: 14px/1.55 -apple-system, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", sans-serif; }
 .wrap { max-width: 1320px; margin: 0 auto; padding: 24px 48px 48px; }
+.wrap.wide { max-width: 1450px; }   /* 訊號清單：左右各加寬 65px，放得下主題兩欄和篩選 */
 @media (max-width: 800px) { .wrap { padding: 16px; } }
 .hidden { display: none !important; }
 .muted { color: var(--muted); }
@@ -119,6 +120,10 @@ table#tbl { width: 100%; border-collapse: collapse; font-size: 13px; white-space
 #tbl th { position: sticky; top: 0; background: var(--panel2); text-align: right; padding: 8px 8px; font-weight: 600;
   font-size: 12.5px; cursor: pointer; user-select: none; border-bottom: 1px solid var(--border); }
 #tbl th.l, #tbl td.l { text-align: left; }
+#tbl th.c, #tbl td.rk { text-align: center; }
+#tbl td.rk .hl { color: var(--hl, #ff9f1a); font-weight: 600; }
+[data-theme="light"] #tbl td.rk .hl { color: #d96b00; }
+#tbl td.th { font-family: inherit; font-size: 12px; max-width: 9.5em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #tbl th.sorted { color: var(--accent); }
 #tbl td { padding: 6px 8px; text-align: right; border-bottom: 1px solid var(--grid); font-family: var(--mono); }
 #tbl td.name { font-family: inherit; font-weight: 600; }

@@ -684,6 +684,19 @@ def main():
         rot_check = {"status": "reused" if rot_web else "none", "note": str(e)}
         log(f"⚠️ 產業輪動這次產生失敗（{e}），{'沿用前一版' if rot_web else '網頁上會顯示暫時無法取得'}\n{traceback.format_exc()}")
 
+    # 3f. 訊號清單的「主題強度排名」：每個主題每天的 120 日強度排名（完整歷史）；失敗時這兩欄留空，不擋發布
+    th_names, th_rank, th_mem = [], None, {}
+    try:
+        th_names, th_rank, th_mem = ROT.rank_history(data, stocks, cal, THEMES_CSV, log)
+        if rot_web and rot_check.get("status") == "ok":
+            rot_check.update(ROT.rank_check(th_rank, rot_web, th_names))
+            log(f"主題強度排名自我檢查：和產業輪動圖最新一天排名不同 {rot_check['rank_diff']} 個、前 20 名不同 {rot_check['top20_diff']} 個")
+    except Exception as e:  # noqa: BLE001
+        import traceback
+        th_rank = None
+        rot_check["rank_error"] = str(e)
+        log(f"⚠️ 主題強度排名產生失敗（{e}），訊號清單的主題兩欄這次留空\n{traceback.format_exc()}")
+
     # 4. 計算
     bench_adj = {r[0]: r[5] for r in bench}
     if os.environ.get("RS_STUDY") == "true":   # 手動觸發的一次性研究，不影響網站內容
@@ -727,6 +740,16 @@ def main():
         json.dump(ioff.cache(idx_fetch), fh, separators=(",", ":"))
 
     stock_list, rows_out, flags = [], [], []
+
+    def theme_ranks(code, d):
+        """這檔股票所屬的每個主題在訊號當天的 120 日強度排名：[[主題序號, 名次（0＝沒有排名）], ...]，名次好的在前。"""
+        if th_rank is None:
+            return []
+        gl = th_mem.get(code, [])
+        k = cal_idx.get(d)
+        v = [[g, int(th_rank[g, k]) if k is not None else 0] for g in gl]
+        v.sort(key=lambda x: (x[1] == 0, x[1]))
+        return v
     sim_recs = {"s1": [], "lh80": [], "lh100": []}
     stale, gaps = [], []
     fetch_first = cal[0]
@@ -764,6 +787,7 @@ def main():
                 r4(fw["r5"]), r4(fw["r10"]), r4(fw["r20"]),
                 r4(b[5]), r4(b[10]), r4(b[20]),
                 r4(fw["rn"]), r4(fw["hi"]), r4(fw["lo"]),
+                theme_ranks(code, d),
             ])
 
         k0 = next((k for k, d in enumerate(dates) if d >= px_start.isoformat()), len(dates))
@@ -840,9 +864,9 @@ def main():
 
     # 5. 寫檔
     fields = ["d", "s", "t", "k", "c", "chg", "amt", "m5", "m10", "m20",
-              "r5", "r10", "r20", "b5", "b10", "b20", "rn", "hi", "lo"]
+              "r5", "r10", "r20", "b5", "b10", "b20", "rn", "hi", "lo", "th"]
     with open(os.path.join(OUT, "data", "signals.json"), "w", encoding="utf-8") as fh:
-        json.dump({"fields": fields, "rows": rows_out}, fh, ensure_ascii=False, separators=(",", ":"))
+        json.dump({"fields": fields, "rows": rows_out, "themes": th_names}, fh, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT, "data", "stocks.json"), "w", encoding="utf-8") as fh:
         json.dump({"fields": ["code", "name", "market", "industry", "listed", "tib"], "list": stock_list,
                    "list_date": list_date, "all": stocks},

@@ -8,7 +8,7 @@
 <script>try { if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}</script>
 </head>
 <body>
-<div class="wrap">
+<div class="wrap wide">
   <header class="top">
     <nav class="tabs"><a href="./" class="on">訊號清單</a><a href="sim.html">交易模擬</a><a href="rotation.html">產業輪動圖</a></nav>
     <button id="theme" class="theme" title="切換日間／夜間"><span class="knob"></span><span id="themeLabel">夜間</span></button>
@@ -84,6 +84,7 @@
         <option value="cont">連續 N 天以上</option>
       </select></label>
       <label id="fNWrap" class="hidden">N <input type="number" id="fN" min="2" max="60" value="3"></label>
+      <label>主題 <select id="fTheme"><option value="">全部</option><option value="top">◆ 前 20 名</option></select></label>
       <label>市場 <select id="fMarket"><option value="">全部</option><option value="0">上市（含創新板）</option><option value="tib">創新板</option><option value="1">上櫃</option></select></label>
       <input type="search" id="fQ" placeholder="代號或公司">
     </div>
@@ -101,7 +102,8 @@
 
   <section class="notes muted">
     <p>「首次」＝同一檔前 10 個交易日內沒有出現過訊號；「再次」＝前 10 個交易日內出現過訊號、中斷後當天再度符合；「連續」＝前一個交易日也符合，徽章上的數字是到該日為止連續幾個交易日符合。「跳到日期」不會過濾清單，只會把選取移到該日第一筆，之後可用方向鍵 ← → 或上一檔／下一檔繼續移動。</p>
-    <p>「nMA 5日」＝今天的 nMA ÷ 5 個交易日前的 nMA − 1（即「均線上揚」的比較天數）。+5／+10／+20 日、至今報酬都以還原收盤價計算：「至今報酬」＝最新收盤 ÷ 訊號日收盤 − 1；「至今最高／最低」為訊號隔天到最新收盤日之間的最高／最低收盤。「成交額」＝訊號日收盤價 × 成交量（不設門檻）。</p>
+    <p><b>主題強度排名</b>：訊號當天收盤後，這檔股票所屬的 XQ 台股精選主題裡，最強那個主題的「120 日強度排名」（和「產業輪動圖」的 ◆ 相同算法）；前 20 名標 ◆。舊訊號顯示的是當天的名次，不會隨今天改變。<b>主題</b>＝排名最好的那個主題，「+2」表示還屬於另外 2 個主題，滑鼠移上去會列出全部主題和名次；「—」＝不屬於任何精選主題。上方「主題」選「◆ 前 20 名」就只列這些訊號。回測（2018～2026，見 README）：屬於前 20 名主題的首次訊號，事後表現比全部首次訊號好；主題名單是 2026-12 的名單，往回看會偏樂觀。</p>
+    <p>+5／+10／+20 日、至今報酬都以還原收盤價計算：「至今報酬」＝最新收盤 ÷ 訊號日收盤 − 1；「至今最高／最低」為訊號隔天到最新收盤日之間的最高／最低收盤。「成交額」＝訊號日收盤價 × 成交量（不設門檻）。</p>
     <p>上方「整體統計」依目前的篩選條件計算；「同期 0050」是每筆訊號同一段期間 0050（還原）的報酬，用來對照大盤；「超額」＝訊號平均報酬 − 同期 0050 平均報酬。只計入已經走完該天數的訊號。</p>
     <p>資料保留 5 年（每月滾動，最早不早於 2022-01-01）。股票池只含目前仍上市櫃的股票，期間內已下市的股票不在內，報酬統計可能略為偏高。</p>
     <details id="checkBox"><summary>資料檢查</summary><div id="checkBody">載入中…</div></details>
