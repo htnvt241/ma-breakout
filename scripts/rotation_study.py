@@ -537,7 +537,8 @@ def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
     S, ew, e50, themes, subs = build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log)
     st = Study(cal, S, ew, e50, themes)
     res = {"cal": [cal[0], cal[-1]], "segments": {}}
-    sub_st = Study(cal, S, ew, e50, subs) if subs else None
+    # themes/xq_subindustry.csv 的細產業經用戶查證不可信（2026-12-21），不再用於分析
+    sub_st = None
     if "4" in ROUNDS:
         res["round4"] = round4(st, data, stocks, log, sub_st)
     if "1-3" not in ROUNDS:
