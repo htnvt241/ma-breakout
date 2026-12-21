@@ -138,7 +138,7 @@
     const avail = window.innerHeight - top - 40;
     const cs = getComputedStyle(par), inner = par.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
     const big = window.matchMedia('(min-width: 1900px)').matches;
-    const h = Math.max(360, avail);
+    const h = Math.max(330, Math.round(avail * 0.9));   // 高度比畫面可用高度少 10%
     w.style.height = `${h}px`;
     if (big) {
       // 寬螢幕：圖和排行表並排，圖的寬度讓出排行表需要的寬度（表格不用左右捲動）
@@ -506,8 +506,9 @@
     $('nVr').onchange = () => { S.vr = Math.max(1, +$('nVr').value || 1.5); save(); render(); };
     $('nVu').onchange = () => { S.vu = Math.max(1, Math.min(100, +$('nVu').value || 33)); save(); render(); };
     $('cLabels').onchange = () => { S.labels = $('cLabels').checked; save(); draw(); };
-    $('selDate').onchange = () => { stop(); setPos(+$('selDate').value); };
-    $('rPos').oninput = () => { stop(); setPos(+$('rPos').value); };
+    // 先讀出選的日期再停止播放（停止時會把選單和橫桿同步回目前這天，先停就會讀到舊的日期）
+    $('selDate').onchange = () => { const v = +$('selDate').value; stop(); setPos(v); };
+    $('rPos').oninput = () => { const v = +$('rPos').value; stop(); setPos(v); };
     $('bPrev').onclick = () => { stop(); setPos(S.pos - 1); };
     $('bNext').onclick = () => { stop(); setPos(S.pos + 1); };
     $('bPlay').onclick = () => S.playing ? stop() : play();
