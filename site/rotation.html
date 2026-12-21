@@ -42,7 +42,8 @@
           <select id="selShow">
             <option value="all">全部</option>
             <option value="amt">成交金額前 N 名</option>
-            <option value="rs">相對強弱前 N 名</option>
+            <option value="rs">相對強弱前 N 名（依左邊的計算週期）</option>
+            <option value="rk">120 日強度排名前 N 名（回測有效）</option>
             <option value="pick">手動勾選（主題清單）</option>
           </select>
           <div class="row" id="rowN"><span>N＝</span><input type="range" id="rN" min="3" max="60" step="1"><input type="number" id="nN" min="3" max="200"></div>
@@ -78,7 +79,7 @@
 
     <!-- 右（寬螢幕）或下：排行表 -->
     <section class="rtable card">
-      <div class="tt"><b>強弱排行</b> <span class="muted" id="tCount"></span> <span class="muted">・★ 轉強＝最近 12 天內剛從左邊跨進「領先」（圖上蝌蚪頭外圍有水波）</span></div>
+      <div class="tt"><b>強弱排行</b> <span class="muted" id="tCount"></span> <span class="muted">・<span class="hlt">◆＝120 日強度排名前 20 名（回測有效）</span>・★ 轉強＝最近 12 天內剛從左邊跨進「領先」（水波，僅提示，回測沒有預測力）</span></div>
       <div class="table-wrap rtw">
         <table id="rt"><thead><tr id="rth"></tr></thead><tbody id="rtb"></tbody></table>
       </div>
@@ -96,8 +97,44 @@
     <p><b>相對強弱、動能的算法</b>：主題指數 ÷ 比較對象 → 指數平滑（週期 N 日）→ 和自己過去 N 日比，換算成標準分數（100＝平均，每 1 點＝1 個標準差）＝相對強弱；
       相對強弱和 M 天前的差（M＝20 日週期 5 天、60 日 15 天、120 日 30 天、240 日 60 天），再除以它過去 N 日的標準差＝動能。</p>
     <p><b>限制</b>：成分股名單是 2026-12 從 XQ 抄下來的「現在」名單，往回算歷史時也用同一份名單——像「生成式AI」「CoWoS概念」是漲起來之後才被定義出來的，回頭看歷史軌跡會「看起來比較準」。輪動圖用來觀察「現在哪些族群在轉強」；照圖買賣會不會賺錢，需要另外公平回測。僅供研究討論，非投資建議。</p>
+    <p><b>120 日強度排名</b>：每天把所有主題用「120 日週期、和全市場等權平均比」的相對強弱由大到小排名（不管左邊選什麼週期、比較對象都一樣）。2018～2026 年的回測裡，這是唯一穩定有效的指標，前 20 名在圖上和表上用 <span class="hlt">◆</span> 標出。</p>
     <details id="checkBox"><summary>資料檢查（產業輪動）</summary><div id="checkBody">載入中…</div></details>
   </section>
+
+  <details class="howto" id="howto">
+    <summary><span class="tri">▶</span> 怎麼用？</summary>
+    <div class="howto-body">
+      <p class="lead">這些重點來自 2018～2026 年九年的回測（兩次分析結論相同，報告在 README「已做過的評估」）。</p>
+      <h4>(1) 看哪裡：看<span class="hl">「120 日強度排名」</span>，也就是圖上<span class="hl">最靠右邊</span>的那些主題</h4>
+      <ul>
+        <li>計算週期用 <span class="hl">120 日</span>（預設），每週看一次「120 日強度排名前 20 名」（圖上、表上標 <span class="hl">◆</span>）。</li>
+        <li>在回測裡，每週持有前 20 名主題：<span class="hl">2018～2026 年化約 29.8%</span>；同期 0050 約 21.1%、全部主題平均約 16%、一般股票（全市場等權）約 11%。</li>
+        <li>只買成交額夠大（每天 1,000 萬以上）的成分股也差不多（約 29.4%）；換成 XQ 細產業分組、成本加倍、每月才換一次，都還有效。</li>
+        <li>重點是「<span class="hl">排名在前面</span>」，不管它落在「領先」還是「轉弱」象限都算。</li>
+      </ul>
+      <h4>(2) 不要看什麼：<span class="warn">★轉強（水波）沒有預測力</span></h4>
+      <ul>
+        <li>「剛從左邊跨進領先」之後 20 天，平均表現和<span class="warn">隨便挑一個主題一樣</span>（九年合計 +0.40% vs +0.44%）；持有有★的主題，年化只有約 12%。</li>
+        <li>縱軸「動能」、朝右上速度、直線度、量放大亮框，回測都<span class="warn">沒有明顯幫助</span>，只能當參考。</li>
+        <li>剛進入「改善」象限也沒用；換成 20 日或 120 日週期的★、加上量放大，也都一樣沒用。</li>
+      </ul>
+      <h4>(3) 要有心理準備的地方</h4>
+      <ul>
+        <li><span class="hl">贏一般股票很確定</span>（每年多約 18%），但<span class="warn">贏 0050 不確定</span>：九年贏 6 年，輸的 2019、2024、2025 都是台積電帶頭的年份。</li>
+        <li><span class="warn">不能避開空頭</span>：2018 年仍跌約 4%、2022 年跌約 17%（和 0050 差不多）。</li>
+        <li>主題名單是 2026-12 的「現在」名單，往回看歷史會「看起來比較準」；股票池也沒有已下市的股票。已用「排除新題材」「改用細產業」檢查過，結論不變，但不能完全排除。</li>
+        <li>實際操作要每週調整幾十檔股票；只挑前 5 名主題（約 30 多檔）回測也差不多，比較可行。</li>
+      </ul>
+      <h4>(4) 實用的看法</h4>
+      <ul>
+        <li>每週（例如週五收盤後）看一次排行表，用「120日排名」排序，<span class="hl">前 5～20 名</span>就是目前資金最集中、最強勢的族群。</li>
+        <li>點蝌蚪或「成份」看成分股，挑<span class="hl">成交額夠大</span>的股票。</li>
+        <li>掉出前 20 名的主題，代表相對強度在退，可以考慮換掉。</li>
+        <li>回放功能用來看「一個族群怎麼從後面爬到前面」，幫助理解輪動，不是買賣訊號。</li>
+      </ul>
+      <p class="muted">以上是歷史回測，不保證未來；僅供研究討論，非投資建議。</p>
+    </div>
+  </details>
 </div>
 <div id="mBack" class="mback hidden">
   <div class="mbox card" role="dialog" aria-modal="true">

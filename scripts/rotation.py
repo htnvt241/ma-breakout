@@ -19,6 +19,7 @@ import numpy as np
 OUT_DAYS = 900          # 輸出最近幾個交易日（240 日週期需要約 540 天暖機＋一年回放）
 VOL_SHORT, VOL_LONG = 5, 60
 VOL_UP = 1.5            # 個股量比門檻（量增家數）
+JUMP = 0.4              # 個股單日漲跌超過 ±40%（例如長期停牌後恢復交易、減資後價格沒調整）不算進族群漲跌
 
 
 def load_themes(path):
@@ -32,8 +33,8 @@ def load_themes(path):
     return [themes[k] for k in sorted(themes)]
 
 
-def stock_series(rows, cal_idx, listed, n_cal):
-    """一檔股票在交易日曆上的：當天漲跌幅（沒成交或上市櫃前＝NaN）、成交金額（沒成交＝0）、最後收盤（實際價）。"""
+def stock_series(rows, cal_idx, listed, n_cal, jumps=None, code=""):
+    """一檔股票在交易日曆上的：當天漲跌幅（沒成交、上市櫃前、單日超過 ±40%＝NaN）、成交金額（沒成交＝0）、是否已上市櫃。"""
     ret = np.full(n_cal, np.nan)
     amt = np.zeros(n_cal)
     has = np.zeros(n_cal, dtype=bool)     # 已經上市櫃、有資料（之後停牌也算「應該要有」）
@@ -48,7 +49,12 @@ def stock_series(rows, cal_idx, listed, n_cal):
         if v and v > 0 and c > 0:
             amt[k] = c * v
             if prev_adj:
-                ret[k] = adj / prev_adj - 1
+                r = adj / prev_adj - 1
+                if abs(r) > JUMP:
+                    if jumps is not None:
+                        jumps.append({"code": code, "date": d, "pct": round(r * 100, 1)})
+                else:
+                    ret[k] = r
             prev_adj = adj
     if first is not None:
         has[first:] = True
@@ -82,10 +88,10 @@ def compute(data, stocks, cal, twii_rows, themes_path, log=print):
     info = {s[0]: s for s in stocks}
 
     # 各股序列（只算股票池裡有價格的）
-    ser = {}
+    ser, jumps = {}, []
     for code, rows in data.items():
         listed = info[code][4] if code in info and len(info[code]) > 4 else ""
-        ser[code] = stock_series(rows, cal_idx, listed, n)
+        ser[code] = stock_series(rows, cal_idx, listed, n, jumps, code)
 
     # 全市場等權平均
     rets = np.vstack([s[0] for s in ser.values()])
@@ -160,7 +166,7 @@ def compute(data, stocks, cal, twii_rows, themes_path, log=print):
             j = len(rows) - 2
             while j >= 0 and not rows[j][6]:
                 j -= 1
-            if j >= 0:
+            if j >= 0 and abs(rows[-1][5] / rows[j][5] - 1) <= JUMP:
                 rs.append(rows[-1][5] / rows[j][5] - 1)
         a = sum(rs) / len(rs) if rs else None
         b = ot["r"][0]
@@ -170,7 +176,7 @@ def compute(data, stocks, cal, twii_rows, themes_path, log=print):
     n_mem = sum(len(t["members"]) for t in themes)
     log(f"產業輪動：{len(themes)} 個主題、{n_mem} 筆成分股（不重複 {len({c for t in themes for c, _ in t['members']})} 檔），"
         f"{n} 個交易日（{cal[0]} ~ {cal[-1]}）；沒有價格資料 {len(missing)} 筆、名稱不同 {len(renamed)} 筆、"
-        f"整個主題沒有資料 {len(empty)} 個；自我檢查不一致 {prev_bad} 個主題")
+        f"整個主題沒有資料 {len(empty)} 個；單日 ±40% 以上不計 {len(jumps)} 筆；自我檢查不一致 {prev_bad} 個主題")
     for t in out_themes[:5]:
         log(f"  {t['name']}：最新一天 {t['r'][0]:+.2%}，量增 {t['vu'][-1]}/{t['n'][-1]} 檔" if t["r"][0] is not None
             else f"  {t['name']}：最新一天沒有成交")
@@ -185,5 +191,6 @@ def compute(data, stocks, cal, twii_rows, themes_path, log=print):
         "themes": out_themes,
     }
     check = {"themes": len(themes), "rows": n_mem, "missing": missing, "renamed": renamed,
-             "empty": empty, "self_bad": prev_bad, "twii": bool(twii), "last": cal[-1]}
+             "empty": empty, "self_bad": prev_bad, "twii": bool(twii), "last": cal[-1],
+             "jumps": [dict(j, name=info[j["code"]][1] if j["code"] in info else "") for j in jumps]}
     return web, check

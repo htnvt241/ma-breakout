@@ -3,13 +3,13 @@
   --q-lead: #f0504c; --q-impr: #3d9bff; --q-weak: #f2a93b; --q-lag: #2cb36b;
   --q-lead-bg: rgba(240, 80, 76, .07); --q-impr-bg: rgba(61, 155, 255, .07);
   --q-weak-bg: rgba(242, 169, 59, .07); --q-lag-bg: rgba(44, 179, 107, .07);
-  --glow: #ffe100;
+  --glow: #ffe100; --hl: #ff9f1a; --warn: #ff6b6b;
 }
 [data-theme="light"] {
   --q-lead: #e0302b; --q-impr: #1f74d6; --q-weak: #d98400; --q-lag: #13995a;
   --q-lead-bg: rgba(224, 48, 43, .06); --q-impr-bg: rgba(31, 116, 214, .06);
   --q-weak-bg: rgba(217, 132, 0, .07); --q-lag-bg: rgba(19, 153, 90, .06);
-  --glow: #e0a800;
+  --glow: #e0a800; --hl: #d96b00; --warn: #d63031;
 }
 .rwrap { max-width: none; padding: 16px 20px 40px; }
 .rhead { display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap; }
@@ -118,3 +118,19 @@ table#rt { width: 100%; border-collapse: collapse; font-size: 13px; white-space:
 .mgrid .mi small { font-family: var(--mono); font-size: 11.5px; }
 .mgrid .mi.none { opacity: .5; }
 @media (max-width: 600px) { .mgrid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* 120 日強度排名前 20 名 */
+.hlt, #rt td.hlt { color: var(--hl); font-weight: 600; }
+
+/* 怎麼用？（平時收合，點三角形打開） */
+.howto { margin: 18px 0 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
+.howto summary { list-style: none; cursor: pointer; padding: 12px 16px; font-size: 16px; font-weight: 700; user-select: none; }
+.howto summary::-webkit-details-marker { display: none; }
+.howto .tri { display: inline-block; color: var(--hl); transition: transform .2s; margin-right: 6px; }
+.howto[open] .tri { transform: rotate(90deg); }
+.howto-body { padding: 0 20px 16px; font-size: 14px; line-height: 1.75; }
+.howto-body h4 { margin: 14px 0 4px; font-size: 15px; }
+.howto-body ul { margin: 4px 0; padding-left: 22px; }
+.howto-body .hl { color: var(--hl); font-weight: 700; }
+.howto-body .warn { color: var(--warn); font-weight: 700; }
+.howto-body .lead { color: var(--muted); margin: 0 0 4px; }

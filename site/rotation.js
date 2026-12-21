@@ -9,19 +9,21 @@
 
   let D = null, L = 0, NAMES = {}, CHECK = null;
   const S = {
-    bench: 'ew', period: 60, replay: 20, tail: 10, show: 'rs', N: 15, vr: 1.5, vu: 33, labels: true, fx: 'comet',
+    bench: 'ew', period: 120, replay: 20, tail: 10, show: 'rs', N: 20, vr: 1.5, vu: 33, labels: true, fx: 'comet',
     pick: new Set(), pos: 0, playing: false, speed: 1, sel: null, sort: { key: 'x', dir: -1 }, open: new Set(),
   };
   const SAVE = ['bench', 'period', 'replay', 'tail', 'show', 'N', 'vr', 'vu', 'labels', 'speed', 'fx'];
   try {
     const sv = JSON.parse(localStorage.getItem('rot_settings') || '{}');
-    for (const k of SAVE) if (k in sv) S[k] = sv[k];
+    // 設定版本 2（2026-12-21）：回測後預設改成 120 日週期、相對強弱前 20 名；舊版存的週期、顯示方式、N 不沿用
+    const keep = sv.ver === 2 ? SAVE : SAVE.filter(k => !['period', 'show', 'N'].includes(k));
+    for (const k of keep) if (k in sv) S[k] = sv[k];
     if (Array.isArray(sv.pick)) S.pick = new Set(sv.pick);
   } catch (e) {}
   function save() {
     try {
       const o = {}; for (const k of SAVE) o[k] = S[k];
-      o.pick = [...S.pick];
+      o.pick = [...S.pick]; o.ver = 2;
       localStorage.setItem('rot_settings', JSON.stringify(o));
     } catch (e) {}
   }
@@ -49,16 +51,31 @@
     return out;
   }
   const cache = {};
-  function rrg(t) {
-    const key = `${S.bench}|${S.period}|${t.code}`;
+  function rrg(t, bench = S.bench, period = S.period) {
+    const key = `${bench}|${period}|${t.code}`;
     if (cache[key]) return cache[key];
-    const b = D.bench[S.bench], n = S.period, m = MOMP[n];
+    const b = D.bench[bench], n = period, m = MOMP[n];
     const rs = t.idx.map((v, i) => v / b[i]);
     const x = rollZ(ema(rs, n), n, true);
     const chg = new Float64Array(L).fill(NaN);
     for (let i = m; i < L; i++) if (isFinite(x[i]) && isFinite(x[i - m])) chg[i] = x[i] - x[i - m];
     const y = rollZ(chg, n, false);
     return (cache[key] = { x, y });
+  }
+  // 120 日強度排名：一律用 120 日週期、全市場等權平均比，和左側設定無關（回測有效的指標）
+  const RANK_TOP = 20;
+  const rankCache = {};
+  function rank120(i) {
+    if (rankCache[i]) return rankCache[i];
+    const b = D.bench.ew, v = [];
+    for (const t of D.themes) {
+      if (!(t.n[i] > 0)) continue;
+      const x = rrg(t, 'ew', 120).x[i];
+      if (isFinite(x)) v.push([x, t.code]);
+    }
+    v.sort((a, b2) => b2[0] - a[0]);
+    const m = new Map(v.map((a, k) => [a[1], k + 1]));
+    return (rankCache[i] = { m, total: v.length });
   }
   const quad = (x, y) => x >= 100 ? (y >= 100 ? 'lead' : 'weak') : (y >= 100 ? 'impr' : 'lag');
   function avg(a, i, k) {
@@ -90,7 +107,8 @@
       straight = path > 0 ? Math.hypot(dx, dy) / path : NaN;
     }
     const dist = Math.hypot(x - 100, y - 100);
-    return { x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, star, dist, delta, speed, ang, straight };
+    const rk0 = rank120(i), rk = rk0.m.get(t.code) ?? NaN;
+    return { rk, rkN: rk0.total, top: rk <= RANK_TOP, x, y, q: isFinite(x) && isFinite(y) ? quad(x, y) : null, vr, a20, r1: ret(1), r5: ret(5), r20: ret(20), vu, nn, hot, star, dist, delta, speed, ang, straight };
   }
   const startIdx = () => Math.max(0, L - S.replay);
 
@@ -100,6 +118,7 @@
     let list = D.themes.filter(t => t.n[last] > 0 && isFinite(rrg(t).x[last]) && isFinite(rrg(t).y[last]));
     if (S.show === 'pick') return list.filter(t => S.pick.has(t.code));
     if (S.show === 'amt') return list.map(t => [t, avg(t.amt, last, 20)]).sort((a, b) => b[1] - a[1]).slice(0, S.N).map(a => a[0]);
+    if (S.show === 'rk') { const rk = rank120(last).m; return list.filter(t => rk.has(t.code)).sort((a, b) => rk.get(a.code) - rk.get(b.code)).slice(0, S.N); }
     if (S.show === 'rs') return list.map(t => [t, rrg(t).x[last]]).sort((a, b) => b[1] - a[1]).slice(0, S.N).map(a => a[0]);
     return list;
   }
@@ -284,7 +303,7 @@
       if (st.star) ripples.push({ px, py, r: st.hot ? r + 4 : r, col, dim, seed: (parseInt(t.code.slice(1), 10) % 7) / 7 });
       heads.push({ t, st, px, py, r, pts, col, dim });
       if (S.labels || S.sel === t.code) {
-        const txt = `${t.name}(${st.nn})${st.star ? ' ★' : ''}`;
+        const txt = `${st.top ? '◆' : ''}${t.name}(${st.nn})${st.star ? ' ★' : ''}`;
         ctx.font = `${S.sel === t.code ? 700 : 600} ${Math.round(12.5 * Math.max(0.9, scale))}px sans-serif`;
         const tw = ctx.measureText(txt).width, th = 15;
         const cand = [[px + r + 4, py - th / 2], [px - r - 4 - tw, py - th / 2], [px - tw / 2, py - r - 3 - th], [px - tw / 2, py + r + 3]];
@@ -295,7 +314,7 @@
           boxes.push([spot[0], spot[1], tw, th]);
           ctx.textAlign = 'left'; ctx.textBaseline = 'top';
           ctx.lineWidth = 3; ctx.strokeStyle = C.panel; ctx.strokeText(txt, spot[0], spot[1] + 1);
-          ctx.fillStyle = st.star ? C.glow : col; ctx.fillText(txt, spot[0], spot[1] + 1);
+          ctx.fillStyle = st.top ? css('--hl') : col; ctx.fillText(txt, spot[0], spot[1] + 1);
         }
       }
       ctx.globalAlpha = 1;
@@ -305,7 +324,8 @@
     items.forEach(o => cnt[o.st.q]++);
     $('qLegend').innerHTML = QORDER.map(q => `<span><i style="background:${QC[q]}"></i>${Q[q]} ${cnt[q]}</span>`).join('') +
       `<span><i style="background:transparent;border:2px solid ${C.glow}"></i>量放大</span>` +
-      `<span><i style="background:transparent;border:1.5px dashed ${C.muted}"></i>水波＝★剛轉強</span><span class="muted">頭越大＝近 20 日成交金額越多</span>`;
+      `<span style="color:${css('--hl')}">◆＝120 日強度前 ${RANK_TOP} 名（回測有效）</span>` +
+      `<span><i style="background:transparent;border:1.5px dashed ${C.muted}"></i>水波＝★剛轉強（僅提示，回測沒有預測力）</span><span class="muted">頭越大＝近 20 日成交金額越多</span>`;
     if (ripples.length && !rafId) rafId = requestAnimationFrame(animate);
     else blit();
   }
@@ -314,18 +334,19 @@
   const pct = (v, d = 1) => isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%` : '—';
   const cls = v => !isFinite(v) || v === 0 ? '' : v > 0 ? 'up' : 'down';
   const COLS = [
-    { k: 'name', t: '主題（檔數）', l: true }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
+    { k: 'name', t: '主題（檔數）', l: true }, { k: 'rk', t: '120日排名' }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
     { k: 'dist', t: '距中心' }, { k: 'delta', t: '近期變化' }, { k: 'speed', t: '朝右上速度' }, { k: 'straight', t: '直線度' }, { k: 'sig', t: '訊號' },
     { k: 'r1', t: '當日' }, { k: 'r5', t: '5日' }, { k: 'r20', t: '20日' }, { k: 'vr', t: '族群量比' }, { k: 'vus', t: '量增家數' },
     { k: 'a20', t: '20日均成交(億)' }, { k: 'mem', t: '成份', l: true, ns: true },
   ];
   function table() {
     const list = shown(), pos = S.pos;
-    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20, dist: st.dist, delta: st.delta, speed: st.speed, straight: st.straight, sig: st.star ? 1 : 0 }; });
+    const rows = list.map(t => { const st = stats(t, pos); return { t, st, name: t.name, rk: st.rk, q: st.q ? QORDER.indexOf(st.q) : 9, x: st.x, y: st.y, r1: st.r1, r5: st.r5, r20: st.r20, vr: st.vr, vus: st.nn ? st.vu / st.nn : -1, a20: st.a20, dist: st.dist, delta: st.delta, speed: st.speed, straight: st.straight, sig: st.star ? 1 : 0 }; });
     const { key, dir } = S.sort;
     rows.sort((a, b) => {
       const va = a[key], vb = b[key];
       if (typeof va === 'string') return dir * va.localeCompare(vb, 'zh-Hant');
+      if (key === 'rk') return dir * ((isFinite(va) ? va : 1e9) - (isFinite(vb) ? vb : 1e9));
       return dir * ((isFinite(va) ? va : -1e9) - (isFinite(vb) ? vb : -1e9));
     });
     $('rth').innerHTML = COLS.map(c => `<th class="${c.l ? 'l' : ''}" data-k="${c.ns ? '' : c.k}">${c.t}<span class="ar">${key === c.k ? (dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
@@ -339,7 +360,8 @@
       const f2 = v => isFinite(v) ? v.toFixed(2) : '—';
       const sgn = (v, d) => isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}` : '—';
       const arrow = isFinite(st.ang) ? ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'][((Math.round(st.ang / 45) % 8) + 8) % 8] : '';
-      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}${st.star ? ' sigrow' : ''}" data-c="${t.code}"><td class="l">${t.name}<span class="muted">（${st.nn}）</span></td>` +
+      h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}${st.star ? ' sigrow' : ''}" data-c="${t.code}"><td class="l">${st.top ? '<span class="hlt">◆</span> ' : ''}${t.name}<span class="muted">（${st.nn}）</span></td>` +
+        `<td class="${st.top ? 'hlt' : ''}">${isFinite(st.rk) ? st.rk : '—'}</td>` +
         `<td class="l">${qtag}</td><td>${f2(st.x)}</td><td>${f2(st.y)}</td>` +
         `<td>${f2(st.dist)}</td><td class="${st.delta > 0 ? 'pos' : st.delta < 0 ? 'neg' : ''}">${sgn(st.delta, 2)}</td>` +
         `<td class="${st.speed > 0 ? 'pos' : st.speed < 0 ? 'neg' : ''}">${sgn(st.speed, 3)} <span class="muted">${arrow}</span></td>` +
@@ -352,7 +374,8 @@
     }
     $('rtb').innerHTML = h || `<tr><td class="l" colspan="${COLS.length}">沒有符合的主題${S.show === 'pick' ? '（請到「主題清單」勾選）' : ''}</td></tr>`;
     const ns = rows.filter(r => r.sig).length;
-    $('tCount').innerHTML = `${rows.length} 個主題・${ymd(D.dates[pos])}${ns ? `・<span class="star">★ ${ns} 個剛轉強</span>` : ''}`;
+    const nt = rows.filter(r => r.st.top).length;
+    $('tCount').innerHTML = `${rows.length} 個主題・${ymd(D.dates[pos])}・<span class="hlt">◆ 120 日強度前 ${RANK_TOP} 名 ${nt} 個</span>${ns ? `・<span class="star">★ ${ns} 個剛轉強</span>` : ''}`;
   }
 
   // 成分股：點「成份」時才讀各股 K 線檔（data/px/代號.json）
@@ -534,7 +557,7 @@
     $('rth').onclick = e => {
       const th = e.target.closest('th'); if (!th || !th.dataset.k) return;
       const k = th.dataset.k;
-      S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'name' || k === 'q' ? 1 : -1) };
+      S.sort = { key: k, dir: S.sort.key === k ? -S.sort.dir : (k === 'name' || k === 'q' || k === 'rk' ? 1 : -1) };
       table();
     };
     $('rtb').onclick = e => {
@@ -572,6 +595,7 @@
       tip.innerHTML = `<div class="tname">${t.name}</div>` +
         `<div class="tr"><span>XQ 代碼</span><b>${t.code}</b></div>` +
         `<div class="tr"><span>成分股</span><b>${st.nn} 檔</b></div>` +
+        `<div class="tr"><span>120 日強度排名</span><b class="${st.top ? 'hlt' : ''}">${isFinite(st.rk) ? `第 ${st.rk} 名／${st.rkN}` : '—'}</b></div>` +
         `<div class="tr"><span>相對強弱</span><b>${st.x.toFixed(2)}</b></div>` +
         `<div class="tr"><span>動能</span><b>${st.y.toFixed(2)}</b></div>` +
         `<div class="tr"><span>當日／5日／20日</span><b><span class="${cls(st.r1)}">${pct(st.r1, 2)}</span>／<span class="${cls(st.r5)}">${pct(st.r5)}</span>／<span class="${cls(st.r20)}">${pct(st.r20)}</span></b></div>` +
@@ -579,7 +603,8 @@
         `<div class="tr"><span>量增家數</span><b>${st.vu}／${st.nn} 檔</b></div>` +
         `<div class="tr"><span>近 20 日均額</span><b>${isFinite(st.a20) ? (st.a20 / 100).toFixed(1) + ' 億' : '—'}</b></div>` +
         `<div class="tq" style="color:${qcol}">● ${Q[st.q]}</div>` +
-        (st.star ? '<div class="tq star">★ 剛轉強進入領先</div>' : '') +
+        (st.top ? `<div class="tq hlt">◆ 120 日強度前 ${RANK_TOP} 名（回測有效）</div>` : '') +
+        (st.star ? '<div class="tq star">★ 剛轉強進入領先（僅提示，回測沒有預測力）</div>' : '') +
         (st.hot ? '<div class="tq hot">◎ 量放大</div>' : '') +
         `<div class="tmore">▸ 點一下看成分股</div>`;
       tip.classList.remove('hidden');
@@ -621,6 +646,8 @@
       (c.missing.length ? '（' + c.missing.map(x => `${esc(x.theme)}：${x.code} ${esc(x.name)}`).join('、') + '）' : '') + '</p>';
     h += `<p>名單上的名稱和最新名稱不同（可能改名，只是提醒，不影響計算）：${c.renamed.length} 筆` +
       (c.renamed.length ? '（' + c.renamed.map(x => `${esc(x.theme)}：${x.code} 名單「${esc(x.name)}」→ 現在「${esc(x.now)}」`).join('、') + '）' : '') + '</p>';
+    if (c.jumps) h += `<p>個股單日漲跌超過 ±40%、不算進族群漲跌（長期停牌後恢復交易、減資後價格沒調整等）：${c.jumps.length} 筆` +
+      (c.jumps.length ? '（' + c.jumps.map(x => `${x.code} ${esc(x.name)} ${x.date} ${x.pct > 0 ? '+' : ''}${x.pct}%`).join('、') + '）' : '') + '</p>';
     if (c.empty.length) h += `<p><b>整個主題都沒有價格資料：${c.empty.map(esc).join('、')}</b></p>`;
     if (!c.twii) h += '<p>加權指數這次資料不足，暫時不能切換成「加權指數」比較。</p>';
     $('checkBody').innerHTML = h;
