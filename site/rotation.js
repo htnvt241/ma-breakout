@@ -309,10 +309,10 @@
   const pct = (v, d = 1) => isFinite(v) ? `${v >= 0 ? '+' : ''}${(v * 100).toFixed(d)}%` : '—';
   const cls = v => !isFinite(v) || v === 0 ? '' : v > 0 ? 'up' : 'down';
   const COLS = [
-    { k: 'name', t: '主題（檔數）', l: true }, { k: 'rk', t: '120日<br>排名' }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
+    { k: 'name', t: '主題（檔數）', l: true }, { k: 'rk', t: '120日<br>排名', c: true }, { k: 'q', t: '階段', l: true }, { k: 'x', t: '相對強弱' }, { k: 'y', t: '動能' },
     { k: 'dist', t: '距中心' }, { k: 'delta', t: '近期變化' }, { k: 'speed', t: '朝右上速度' }, { k: 'straight', t: '直線度' },
     { k: 'r1', t: '當日' }, { k: 'r5', t: '5日' }, { k: 'r20', t: '20日' }, { k: 'vr', t: '族群量比' }, { k: 'vus', t: '量增家數' },
-    { k: 'a20', t: '20日均<br>成交(億)' }, { k: 'mem', t: '成份', l: true, ns: true },
+    { k: 'a20', t: '20日均<br>成交(億)', c: true }, { k: 'mem', t: '成份', l: true, ns: true },
   ];
   function table() {
     const list = shown(), pos = S.pos;
@@ -324,7 +324,7 @@
       if (key === 'rk') return dir * ((isFinite(va) ? va : 1e9) - (isFinite(vb) ? vb : 1e9));
       return dir * ((isFinite(va) ? va : -1e9) - (isFinite(vb) ? vb : -1e9));
     });
-    $('rth').innerHTML = COLS.map(c => `<th class="${c.l ? 'l' : ''}" data-k="${c.ns ? '' : c.k}">${c.t}<span class="ar">${key === c.k ? (dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
+    $('rth').innerHTML = COLS.map(c => `<th class="${c.l ? 'l' : c.c ? 'c' : ''}" data-k="${c.ns ? '' : c.k}">${c.t}<span class="ar">${key === c.k ? (dir > 0 ? '▲' : '▼') : ''}</span></th>`).join('');
     const QC = { lead: 'var(--q-lead)', weak: 'var(--q-weak)', lag: 'var(--q-lag)', impr: 'var(--q-impr)' };
     let h = '';
     for (const r of rows) {
@@ -336,7 +336,7 @@
       const sgn = (v, d) => isFinite(v) ? `${v > 0 ? '+' : ''}${v.toFixed(d)}` : '—';
       const arrow = isFinite(st.ang) ? ['→', '↗', '↑', '↖', '←', '↙', '↓', '↘'][((Math.round(st.ang / 45) % 8) + 8) % 8] : '';
       h += `<tr class="main ${S.sel === t.code ? 'sel' : ''}" data-c="${t.code}"><td class="l">${st.top ? '<span class="hlt">◆</span> ' : ''}${t.name}<span class="muted">（${st.nn}）</span></td>` +
-        `<td class="${st.top ? 'hlt' : ''}">${isFinite(st.rk) ? st.rk : '—'}</td>` +
+        `<td class="c${st.top ? ' hlt' : ''}">${isFinite(st.rk) ? st.rk : '—'}</td>` +
         `<td class="l">${qtag}</td><td>${f2(st.x)}</td><td>${f2(st.y)}</td>` +
         `<td>${f2(st.dist)}</td><td class="${st.delta > 0 ? 'pos' : st.delta < 0 ? 'neg' : ''}">${sgn(st.delta, 2)}</td>` +
         `<td class="${st.speed > 0 ? 'pos' : st.speed < 0 ? 'neg' : ''}">${sgn(st.speed, 3)} <span class="muted">${arrow}</span></td>` +

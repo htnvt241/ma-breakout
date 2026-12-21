@@ -132,3 +132,6 @@ table#rt { width: 100%; border-collapse: collapse; font-size: 13px; white-space:
 .howto-body .hl { color: var(--hl); font-weight: 700; }
 .howto-body .warn { color: var(--warn); font-weight: 700; }
 .howto-body .lead { color: var(--muted); margin: 0 0 4px; }
+
+/* 兩行的欄名（120日排名、20日均成交）置中 */
+#rt th.c, #rt td.c { text-align: center; }
