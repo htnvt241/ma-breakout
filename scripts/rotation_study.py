@@ -530,11 +530,18 @@ def round3(st, t0, t1):
     return out
 
 
+ROUNDS = {"4"}   # 這次要跑哪幾輪（前三輪的結論已記在 README，要重跑時把 "1-3" 加回來）
+
+
 def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
     S, ew, e50, themes, subs = build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log)
     st = Study(cal, S, ew, e50, themes)
-    sub_st = Study(cal, S, ew, e50, subs) if subs else None
     res = {"cal": [cal[0], cal[-1]], "segments": {}}
+    if "4" in ROUNDS:
+        res["round4"] = round4(st, data, stocks, log)
+    if "1-3" not in ROUNDS:
+        return res
+    sub_st = Study(cal, S, ew, e50, subs) if subs else None
     for name, a, b in SEGMENTS:
         t0, t1 = st.span(a, b)
         if t1 - t0 < 60:
@@ -553,3 +560,210 @@ def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
             f"x120 前20 年化 {p['x120 前20']['cagr']}% vs 0050 {p['0050']['cagr']}%、主題平均 {p['全部主題平均']['cagr']}%、"
             f"★轉強組合 {p['現行★轉強（持有有★的主題）']['cagr']}%；對 0050 t {seg['stats']['t_0050']}、對等權 t {seg['stats']['t_ew']}")
     return res
+
+
+# ---------------------------------------------------------------- 第四輪（2026-12-21）：均線發散突破訊號 × 強勢主題
+SEG4 = [("2018-2021", "2018-01-01", "2021-12-31"), ("2020-2023", "2020-01-01", "2023-12-31"),
+        ("2022-2026", "2022-01-01", "2099-12-31"), ("2018-2026", "2018-01-01", "2099-12-31")]
+LIMIT_UP = 0.095      # 進場那天收盤漲 ≥ 9.5%（大多是漲停）視為買不到，排除
+MIN_AMT = 1e7         # 前 20 日平均成交金額 ≥ 1,000 萬（和交易模擬預設一樣）
+
+
+def round4(st, data, stocks, log):
+    """均線發散突破的訊號，如果股票屬於「120 日強度排名前 20 名」的主題，事後表現是不是比較好？
+
+    規則：訊號隔天收盤買（那天收盤漲 ≥ 9.5% 視為買不到），持有 5／10／20／60 個交易日；
+    和全市場等權平均、0050 比；主題排名用訊號當天收盤後就知道的資料（沒有偷看未來）。
+    """
+    import signals as SG
+    cal, N, gs, S = st.cal, st.N, st.gs, st.S
+    ci = {d: i for i, d in enumerate(cal)}
+    info = {s[0]: s for s in stocks}
+    # 每個主題每天的 120 日排名、縱軸
+    G = len(gs)
+    X = np.vstack([st.R[120][g][0] for g in range(G)])
+    Y = np.vstack([st.R[120][g][1] for g in range(G)])
+    NN = np.vstack([g["n"] for g in gs])
+    ok = np.isfinite(X) & (NN >= 3)
+    key = np.where(ok, -X, np.inf)
+    rank = np.argsort(np.argsort(key, axis=0), axis=0) + 1
+    rank = np.where(ok, rank, 10 ** 6)
+    mem_of = defaultdict(list)
+    for g in range(G):
+        for c in gs[g]["mem"]:
+            mem_of[c].append(g)
+    # 每檔股票：還原價（對齊交易日）、20 日均額、訊號
+    ev = []          # (code, t, type, best_rank, best_is_ur, liquid)
+    px = {}
+    for code, rows in data.items():
+        if code not in S or not rows or len(rows) < 130:
+            continue
+        listed = info[code][4] if code in info and len(info[code]) > 4 else ""
+        adj = np.array([r[5] for r in rows], dtype=float)
+        res = SG.compute_stock(adj)
+        px[code] = S[code]["adj"]
+        a20 = rolling_mean(S[code]["amt"], 20)
+        for k in np.nonzero(res["sig"])[0]:
+            d = rows[k][0]
+            if d < "2018-01-01" or (listed and d < listed) or d not in ci:
+                continue
+            t = ci[d]
+            gl = mem_of.get(code, [])
+            if gl:
+                rr = [(rank[g, t], g) for g in gl]
+                br, bg = min(rr)
+                ur = bool(br <= 20 and Y[bg, t] >= 100)
+                ur_any = any(rank[g, t] <= 20 and Y[g, t] >= 100 for g in gl)
+            else:
+                br, ur, ur_any = None, False, False
+            ev.append((code, t, int(res["type"][k]), br, ur_any, bool(a20[t] >= MIN_AMT)))
+    log(f"  第四輪：訊號 {len(ev)} 筆（2018 起，含連續）")
+
+    def ret(code, a, b):
+        p = px[code]
+        if b >= N or not np.isfinite(p[a]):
+            return None
+        j = b
+        while j > a and not np.isfinite(p[j]):
+            j -= 1
+        return p[j] / p[a] - 1
+
+    def entry_ok(code, t):
+        a = t + 1
+        if a >= N:
+            return False
+        p = px[code]
+        if not np.isfinite(p[a]):
+            return False
+        j = t
+        while j >= 0 and not np.isfinite(p[j]):
+            j -= 1
+        return j >= 0 and p[a] / p[j] - 1 < LIMIT_UP
+
+    groups = {
+        "全部訊號": lambda e: True,
+        "屬於前20名主題": lambda e: e[3] is not None and e[3] <= 20,
+        "屬於前10名主題": lambda e: e[3] is not None and e[3] <= 10,
+        "屬於前5名主題": lambda e: e[3] is not None and e[3] <= 5,
+        "前20名且在右上": lambda e: e[4],
+        "有主題但不在前20名": lambda e: e[3] is not None and e[3] > 20,
+        "主題排名21~50": lambda e: e[3] is not None and 21 <= e[3] <= 50,
+        "主題排名51~100": lambda e: e[3] is not None and 51 <= e[3] <= 100,
+        "主題排名100以後": lambda e: e[3] is not None and e[3] > 100,
+        "不屬於任何主題": lambda e: e[3] is None,
+    }
+
+    def evstats(sel, h, t0, t1):
+        xs, x50, raw, by_m, by_y = [], [], [], defaultdict(list), defaultdict(list)
+        for e in sel:
+            code, t = e[0], e[1]
+            if t < t0 or t > t1 or t + 1 + h >= N or not entry_ok(code, t):
+                continue
+            a, b = t + 1, t + 1 + h
+            r = ret(code, a, b)
+            if r is None:
+                continue
+            r -= COST
+            x = r - (st.B[b] / st.B[a] - 1)
+            raw.append(r); xs.append(x)
+            if np.isfinite(st.E50[a]) and np.isfinite(st.E50[b]):
+                x50.append(r - (st.E50[b] / st.E50[a] - 1))
+            by_m[cal[t][:7]].append(x); by_y[cal[t][:4]].append(x)
+        if len(xs) < 5:
+            return {"n": len(xs)}
+        mm = [float(np.mean(v)) for v in by_m.values()]
+        sd = float(np.std(mm, ddof=1)) if len(mm) > 1 else 0
+        return {"n": len(xs), "raw": r2(np.mean(raw) * 100), "ex": r2(np.mean(xs) * 100), "med": r2(np.median(xs) * 100),
+                "ex50": r2(np.mean(x50) * 100) if x50 else None, "hit": r1(np.mean(np.array(xs) > 0) * 100),
+                "t": r2(np.mean(mm) / (sd / math.sqrt(len(mm)))) if sd > 0 else None,
+                "yr": {y: [len(v), r2(np.mean(v) * 100)] for y, v in sorted(by_y.items())}}
+
+    # 比較用：前 20 名主題的「全部成分股」（不管有沒有訊號），每週取樣一次
+    def theme_members_baseline(h, t0, t1, top=20):
+        xs = []
+        for t in range(t0, t1 + 1, 5):
+            if t + 1 + h >= N:
+                break
+            top_g = [g for g in range(G) if rank[g, t] <= top]
+            seen = set()
+            for g in top_g:
+                for c in gs[g]["mem"]:
+                    if c in seen or c not in px:
+                        continue
+                    seen.add(c)
+                    r = ret(c, t + 1, t + 1 + h)
+                    if r is None:
+                        continue
+                    xs.append(r - COST - (st.B[t + 1 + h] / st.B[t + 1] - 1))
+        return {"n": len(xs), "ex": r2(np.mean(xs) * 100) if xs else None}
+
+    # 「每日分批」組合：每天買進當天的訊號（等權），持有 H 天；沒有持股時放現金
+    def portfolio(sel, H, t0, t1):
+        start = defaultdict(list)
+        for e in sel:
+            if t0 <= e[1] <= t1 and e[1] + 1 < N and entry_ok(e[0], e[1]):
+                start[e[1] + 1].append(e[0])
+        live = []
+        daily, dates = [], []
+        for t in range(t0 + 1, min(t1, N - 1) + 1):
+            live = [(c, a) for c, a in live if t <= a + H]
+            rs = []
+            for c, a in live:
+                p = px[c]
+                j = t - 1
+                while j >= a and not np.isfinite(p[j]):
+                    j -= 1
+                if np.isfinite(p[t]) and j >= a:
+                    rs.append(p[t] / p[j] - 1 - (COST if j == a and t == a + 1 else 0))
+            daily.append(float(np.mean(rs)) if rs else 0.0)
+            dates.append(cal[t])
+            live += [(c, t) for c in start.get(t, [])]
+        if not daily:
+            return None
+        v = np.cumprod(1 + np.array(daily))
+        yrs = len(daily) / 245
+        yr = {}
+        for y in sorted({d[:4] for d in dates}):
+            ii = [i for i, d in enumerate(dates) if d[:4] == y]
+            v0 = v[ii[0] - 1] if ii[0] > 0 else 1.0
+            yr[y] = r1((v[ii[-1]] / v0 - 1) * 100)
+        mdd = float(np.min(v / np.maximum.accumulate(v) - 1))
+        return {"cagr": r1((v[-1] ** (1 / yrs) - 1) * 100), "mdd": r1(mdd * 100), "yr": yr}
+
+    def bench_perf(arr, t0, t1):
+        a, b = t0, min(t1, N - 1)
+        v = arr[a:b + 1] / arr[a]
+        yrs = (b - a) / 245
+        mdd = float(np.min(v / np.maximum.accumulate(v) - 1))
+        yr = {}
+        for y in sorted({cal[i][:4] for i in range(a, b + 1)}):
+            ii = [i for i in range(a, b + 1) if cal[i][:4] == y]
+            yr[y] = r1((arr[ii[-1]] / arr[max(a, ii[0] - 1)] - 1) * 100)
+        return {"cagr": r1(((v[-1]) ** (1 / yrs) - 1) * 100), "mdd": r1(mdd * 100), "yr": yr}
+
+    out = {"rules": "訊號隔天收盤買（當天收盤漲≥9.5%視為買不到）；報酬已扣一次買賣成本 0.47%；ex＝減全市場等權同期漲幅；ex50＝減 0050；"
+                    "流動性＝訊號當天前 20 日平均成交金額 ≥ 1,000 萬；主題排名＝訊號當天的 120 日強度排名（和網站 ◆ 相同）"}
+    for name, a, b in SEG4:
+        t0, t1 = st.span(a, b)
+        seg = {}
+        for liq in (False, True):
+            base = [e for e in ev if (e[5] or not liq)]
+            for typ in ("全部", "首次"):
+                pool = [e for e in base if typ == "全部" or e[2] == SG.TYPE_FIRST]
+                key = f"{'成交額≥1000萬' if liq else '不限成交額'}_{typ}"
+                seg[key] = {gname: {f"h{h}": evstats([e for e in pool if f(e)], h, t0, t1) for h in (5, 10, 20, 60)}
+                            for gname, f in groups.items()}
+        seg["比較_前20名主題全部成分股"] = {f"h{h}": theme_members_baseline(h, t0, t1) for h in (5, 10, 20, 60)}
+        liqev = [e for e in ev if e[5]]
+        seg["組合_每日分批20天_成交額≥1000萬"] = {g: portfolio([e for e in liqev if groups[g](e)], 20, t0, t1)
+                                         for g in ("全部訊號", "屬於前20名主題", "前20名且在右上", "有主題但不在前20名", "不屬於任何主題")}
+        seg["組合_0050"] = bench_perf(st.E50, t0, t1)
+        seg["組合_全市場等權"] = bench_perf(st.B, t0, t1)
+        out[name] = seg
+        g = seg["成交額≥1000萬_全部"]
+        log(f"  [{name}] 第四輪 20 天超額（成交額≥1000萬）：全部 {g['全部訊號']['h20'].get('ex')}%（{g['全部訊號']['h20'].get('n')} 筆）、"
+            f"前20名主題 {g['屬於前20名主題']['h20'].get('ex')}%（{g['屬於前20名主題']['h20'].get('n')} 筆）、"
+            f"不在前20 {g['有主題但不在前20名']['h20'].get('ex')}%、無主題 {g['不屬於任何主題']['h20'].get('ex')}%；"
+            f"組合年化 全部 {(seg['組合_每日分批20天_成交額≥1000萬']['全部訊號'] or {}).get('cagr')}%、"
+            f"前20名主題 {(seg['組合_每日分批20天_成交額≥1000萬']['屬於前20名主題'] or {}).get('cagr')}%、0050 {seg['組合_0050']['cagr']}%")
+    return out
