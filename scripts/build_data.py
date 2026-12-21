@@ -701,6 +701,10 @@ def main():
             rot_study = rotation_study.run(data, stocks, cal, bench_adj, THEMES_CSV,
                                            os.path.join(ROOT, "themes", "xq_subindustry.csv"), log)
             rot_study["generated"] = now.strftime("%Y-%m-%d %H:%M")
+            try:
+                rot_study["unmapped"] = rotation_study.unmapped(data, stocks, THEMES_CSV, http_get, log)
+            except Exception as e:  # noqa: BLE001
+                log(f"未對應主題股票清單失敗：{e}")
             log(f"產業輪動分析完成（{time.time() - t_rs2:.0f} 秒）")
         except Exception as e:  # noqa: BLE001
             import traceback

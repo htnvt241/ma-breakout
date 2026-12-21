@@ -767,3 +767,56 @@ def round4(st, data, stocks, log):
             f"組合年化 全部 {(seg['組合_每日分批20天_成交額≥1000萬']['全部訊號'] or {}).get('cagr')}%、"
             f"前20名主題 {(seg['組合_每日分批20天_成交額≥1000萬']['屬於前20名主題'] or {}).get('cagr')}%、0050 {seg['組合_0050']['cagr']}%")
     return out
+
+
+# ---------------------------------------------------------------- 沒有對應到任何精選主題的股票（給用戶到 XQ 核對）
+def unmapped(data, stocks, themes_csv, http_get, log):
+    """列出不在任何 XQ 精選主題裡的股票：代號、名稱、市場、產業、最新股價、資本額、市值、20 日均成交。
+
+    資本額、發行股數來自證交所／櫃買中心 OpenAPI 的公司基本資料；抓不到就留空。
+    """
+    have = set()
+    with open(themes_csv, encoding="utf-8") as fh:
+        for r in csv.DictReader(fh):
+            have.add(r["代號"].strip())
+    basic = {}
+    for url in ("https://openapi.twse.com.tw/v1/opendata/t187ap03_L",
+                "https://www.tpex.org.tw/openapi/v1/mopsfin_t187ap03_O"):
+        try:
+            rows = http_get(url, timeout=60).json()
+            if not rows:
+                continue
+            ks = list(rows[0].keys())
+            kc = next(k for k in ks if "代號" in k or "Code" in k)
+            kcap = next((k for k in ks if "資本額" in k or "Capital" in k), None)
+            ksh = next((k for k in ks if "股數" in k or "IssueShares" in k or "Shares" in k), None)
+            for r in rows:
+                def num(k):
+                    try:
+                        return float(str(r.get(k, "")).replace(",", "")) if k else None
+                    except ValueError:
+                        return None
+                basic[str(r[kc]).strip()] = (num(kcap), num(ksh))
+            log(f"  公司基本資料：{url.split('/')[2]} {len(rows)} 筆（欄位：{kc}／{kcap}／{ksh}）")
+        except Exception as e:  # noqa: BLE001
+            log(f"  公司基本資料抓取失敗 {url}：{e}")
+    out = []
+    for s in stocks:
+        code, name, market, ind = s[:4]
+        if code in have:
+            continue
+        rows = data.get(code) or []
+        price = rows[-1][4] if rows else None
+        last = rows[-1][0] if rows else ""
+        amt = [r[4] * r[6] for r in rows[-20:] if r[6]]
+        cap, sh = basic.get(code, (None, None))
+        if not sh and cap:
+            sh = cap / 10
+        mcap = price * sh if price and sh else None
+        out.append({"代號": code, "名稱": name, "市場": "上市" if market == 0 else "上櫃", "產業": ind, "最新股價": price, "資料日期": last,
+                    "資本額(億)": round(cap / 1e8, 2) if cap else None,
+                    "市值(億)": round(mcap / 1e8, 1) if mcap else None,
+                    "20日均成交(億)": round(sum(amt) / len(amt) / 1e8, 2) if amt else None})
+    out.sort(key=lambda r: -(r["市值(億)"] or 0))
+    log(f"  沒有對應到精選主題的股票：{len(out)} 檔（全部 {len(stocks)} 檔）")
+    return out
