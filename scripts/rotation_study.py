@@ -537,11 +537,11 @@ def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
     S, ew, e50, themes, subs = build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log)
     st = Study(cal, S, ew, e50, themes)
     res = {"cal": [cal[0], cal[-1]], "segments": {}}
+    sub_st = Study(cal, S, ew, e50, subs) if subs else None
     if "4" in ROUNDS:
-        res["round4"] = round4(st, data, stocks, log)
+        res["round4"] = round4(st, data, stocks, log, sub_st)
     if "1-3" not in ROUNDS:
         return res
-    sub_st = Study(cal, S, ew, e50, subs) if subs else None
     for name, a, b in SEGMENTS:
         t0, t1 = st.span(a, b)
         if t1 - t0 < 60:
@@ -569,7 +569,7 @@ LIMIT_UP = 0.095      # 進場那天收盤漲 ≥ 9.5%（大多是漲停）視�
 MIN_AMT = 1e7         # 前 20 日平均成交金額 ≥ 1,000 萬（和交易模擬預設一樣）
 
 
-def round4(st, data, stocks, log):
+def round4(st, data, stocks, log, sub_st=None):
     """均線發散突破的訊號，如果股票屬於「120 日強度排名前 20 名」的主題，事後表現是不是比較好？
 
     規則：訊號隔天收盤買（那天收盤漲 ≥ 9.5% 視為買不到），持有 5／10／20／60 個交易日；
@@ -592,6 +592,21 @@ def round4(st, data, stocks, log):
     for g in range(G):
         for c in gs[g]["mem"]:
             mem_of[c].append(g)
+
+    # XQ 細產業（每檔股票一個細產業；只用 5 檔以上的細產業）的 120 日排名：補「不屬於任何主題」的股票
+    def group_rank(sst):
+        gg = sst.gs
+        Xs = np.vstack([sst.R[120][g][0] for g in range(len(gg))])
+        Ns = np.vstack([g["n"] for g in gg])
+        oks = np.isfinite(Xs) & (Ns >= 3)
+        rk = np.argsort(np.argsort(np.where(oks, -Xs, np.inf), axis=0), axis=0) + 1
+        return np.where(oks, rk, 10 ** 6)
+    sub_rank, sub_of = None, {}
+    if sub_st is not None:
+        sub_rank = group_rank(sub_st)
+        for g, grp in enumerate(sub_st.gs):
+            for c in grp["mem"]:
+                sub_of[c] = g
     # 每檔股票：還原價（對齊交易日）、20 日均額、訊號
     ev = []          # (code, t, type, best_rank, best_is_ur, liquid)
     px = {}
@@ -616,7 +631,9 @@ def round4(st, data, stocks, log):
                 ur_any = any(rank[g, t] <= 20 and Y[g, t] >= 100 for g in gl)
             else:
                 br, ur, ur_any = None, False, False
-            ev.append((code, t, int(res["type"][k]), br, ur_any, bool(a20[t] >= MIN_AMT)))
+            sg = sub_of.get(code)
+            sr = int(sub_rank[sg, t]) if sg is not None and sub_rank[sg, t] < 10 ** 6 else None
+            ev.append((code, t, int(res["type"][k]), br, ur_any, bool(a20[t] >= MIN_AMT), sr))
     log(f"  第四輪：訊號 {len(ev)} 筆（2018 起，含連續）")
 
     def ret(code, a, b):
@@ -651,6 +668,10 @@ def round4(st, data, stocks, log):
         "主題排名51~100": lambda e: e[3] is not None and 51 <= e[3] <= 100,
         "主題排名100以後": lambda e: e[3] is not None and e[3] > 100,
         "不屬於任何主題": lambda e: e[3] is None,
+        "屬於前20名細產業": lambda e: e[6] is not None and e[6] <= 20,
+        "主題或細產業前20名": lambda e: (e[3] is not None and e[3] <= 20) or (e[6] is not None and e[6] <= 20),
+        "無主題_細產業前20名": lambda e: e[3] is None and e[6] is not None and e[6] <= 20,
+        "無主題_細產業不在前20名": lambda e: e[3] is None and not (e[6] is not None and e[6] <= 20),
     }
 
     def evstats(sel, h, t0, t1):
@@ -697,38 +718,41 @@ def round4(st, data, stocks, log):
                     xs.append(r - COST - (st.B[t + 1 + h] / st.B[t + 1] - 1))
         return {"n": len(xs), "ex": r2(np.mean(xs) * 100) if xs else None}
 
-    # 「每日分批」組合：每天買進當天的訊號（等權），持有 H 天；沒有持股時放現金
+    # 「每日分批」組合：每天買進當天的訊號（等權），持有 H 天；所有持股每天等權，沒有持股時放現金
+    codes = list(px)
+    cidx = {c: i for i, c in enumerate(codes)}
+    RM = np.nan_to_num(np.vstack([S[c]["ret"] for c in codes]).astype(np.float32))   # 每天漲跌（沒交易＝0）
+
     def portfolio(sel, H, t0, t1):
-        start = defaultdict(list)
+        diff = np.zeros((len(codes), N + 1), dtype=np.int32)
+        ent = np.zeros(N + 1)
         for e in sel:
             if t0 <= e[1] <= t1 and e[1] + 1 < N and entry_ok(e[0], e[1]):
-                start[e[1] + 1].append(e[0])
-        live = []
-        daily, dates = [], []
-        for t in range(t0 + 1, min(t1, N - 1) + 1):
-            live = [(c, a) for c, a in live if t <= a + H]
-            rs = []
-            for c, a in live:
-                p = px[c]
-                j = t - 1
-                while j >= a and not np.isfinite(p[j]):
-                    j -= 1
-                if np.isfinite(p[t]) and j >= a:
-                    rs.append(p[t] / p[j] - 1 - (COST if j == a and t == a + 1 else 0))
-            daily.append(float(np.mean(rs)) if rs else 0.0)
-            dates.append(cal[t])
-            live += [(c, t) for c in start.get(t, [])]
-        if not daily:
+                a = e[1] + 1                      # 這天收盤買進，持有 a+1 ~ a+H
+                ci_ = cidx[e[0]]
+                diff[ci_, a + 1] += 1
+                diff[ci_, min(N, a + H + 1)] -= 1
+                ent[a + 1] += 1
+        cnt = np.cumsum(diff[:, :N], axis=1)
+        n = cnt.sum(axis=0).astype(float)
+        sr = (cnt * RM).sum(axis=0)
+        with np.errstate(invalid="ignore", divide="ignore"):
+            dly = np.where(n > 0, (sr - COST * ent[:N]) / np.maximum(n, 1), 0.0)
+        lo, hi = t0 + 1, min(t1, N - 1)
+        if hi <= lo:
             return None
-        v = np.cumprod(1 + np.array(daily))
+        daily = dly[lo:hi + 1]
+        dates = cal[lo:hi + 1]
+        v = np.cumprod(1 + daily)
         yrs = len(daily) / 245
         yr = {}
         for y in sorted({d[:4] for d in dates}):
-            ii = [i for i, d in enumerate(dates) if d[:4] == y]
+            ii = [k for k, d in enumerate(dates) if d[:4] == y]
             v0 = v[ii[0] - 1] if ii[0] > 0 else 1.0
             yr[y] = r1((v[ii[-1]] / v0 - 1) * 100)
         mdd = float(np.min(v / np.maximum.accumulate(v) - 1))
-        return {"cagr": r1((v[-1] ** (1 / yrs) - 1) * 100), "mdd": r1(mdd * 100), "yr": yr}
+        return {"cagr": r1((v[-1] ** (1 / yrs) - 1) * 100), "mdd": r1(mdd * 100), "yr": yr,
+                "avg_hold": r1(float(n[lo:hi + 1].mean()))}
 
     def bench_perf(arr, t0, t1):
         a, b = t0, min(t1, N - 1)
@@ -751,12 +775,17 @@ def round4(st, data, stocks, log):
             for typ in ("全部", "首次"):
                 pool = [e for e in base if typ == "全部" or e[2] == SG.TYPE_FIRST]
                 key = f"{'成交額≥1000萬' if liq else '不限成交額'}_{typ}"
-                seg[key] = {gname: {f"h{h}": evstats([e for e in pool if f(e)], h, t0, t1) for h in (5, 10, 20, 60)}
+                seg[key] = {gname: {f"h{h}": evstats([e for e in pool if f(e)], h, t0, t1) for h in (5, 10, 20, 60, 120)}
                             for gname, f in groups.items()}
-        seg["比較_前20名主題全部成分股"] = {f"h{h}": theme_members_baseline(h, t0, t1) for h in (5, 10, 20, 60)}
+        seg["比較_前20名主題全部成分股"] = {f"h{h}": theme_members_baseline(h, t0, t1) for h in (5, 10, 20, 60, 120)}
         liqev = [e for e in ev if e[5]]
-        seg["組合_每日分批20天_成交額≥1000萬"] = {g: portfolio([e for e in liqev if groups[g](e)], 20, t0, t1)
-                                         for g in ("全部訊號", "屬於前20名主題", "前20名且在右上", "有主題但不在前20名", "不屬於任何主題")}
+        PG = ("全部訊號", "屬於前20名主題", "主題排名21~50", "有主題但不在前20名", "不屬於任何主題",
+              "屬於前20名細產業", "主題或細產業前20名", "無主題_細產業前20名", "無主題_細產業不在前20名")
+        for typ in ("全部", "首次"):
+            pool = [e for e in liqev if typ == "全部" or e[2] == SG.TYPE_FIRST]
+            for H in (20, 60, 120):
+                seg[f"組合_{typ}_持有{H}天_成交額≥1000萬"] = {g: portfolio([e for e in pool if groups[g](e)], H, t0, t1) for g in PG}
+        seg["組合_每日分批20天_成交額≥1000萬"] = seg["組合_全部_持有20天_成交額≥1000萬"]
         seg["組合_0050"] = bench_perf(st.E50, t0, t1)
         seg["組合_全市場等權"] = bench_perf(st.B, t0, t1)
         out[name] = seg
@@ -766,6 +795,9 @@ def round4(st, data, stocks, log):
             f"不在前20 {g['有主題但不在前20名']['h20'].get('ex')}%、無主題 {g['不屬於任何主題']['h20'].get('ex')}%；"
             f"組合年化 全部 {(seg['組合_每日分批20天_成交額≥1000萬']['全部訊號'] or {}).get('cagr')}%、"
             f"前20名主題 {(seg['組合_每日分批20天_成交額≥1000萬']['屬於前20名主題'] or {}).get('cagr')}%、0050 {seg['組合_0050']['cagr']}%")
+        for H in (20, 60, 120):
+            pf = seg[f"組合_首次_持有{H}天_成交額≥1000萬"]
+            log(f"    首次・持有{H}天 年化：" + "、".join(f"{g} {(pf[g] or {}).get('cagr')}%" for g in PG))
     return out
 
 
