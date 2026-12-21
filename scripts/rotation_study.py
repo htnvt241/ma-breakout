@@ -16,7 +16,8 @@ from collections import defaultdict
 
 import numpy as np
 
-MOMP = {20: 5, 60: 15, 120: 30}
+MOMP = {20: 5, 40: 10, 60: 15, 90: 22, 120: 30, 150: 38, 180: 45, 240: 60}   # 動能回看天數＝週期的 1/4
+PERIODS = (20, 40, 60, 90, 120, 150, 180, 240)
 COST = 0.0047
 JUMP = 0.4
 SEGMENTS = [("2018-2021", "2018-01-01", "2021-12-31"), ("2022-2026", "2022-01-01", "2099-12-31"),
@@ -168,7 +169,7 @@ class Study:
     def __init__(self, cal, S, ew, e50, gs):
         self.cal, self.S, self.B, self.E50, self.gs = cal, S, ew, e50, gs
         self.N = len(cal)
-        self.R = {p: [rrg(g["idx"], ew, p) for g in gs] for p in (20, 60, 120)}
+        self.R = {p: [rrg(g["idx"], ew, p) for g in gs] for p in PERIODS}
         self.cache = {}
 
     def cached(self, key, fn):
@@ -198,13 +199,15 @@ class Study:
         return [(gi, t) for gi, g in enumerate(self.gs) for t in range(self.N)
                 if g["n"][t] >= min_n and np.isfinite(x[gi][0][t]) and np.isfinite(x[gi][1][t])]
 
-    def fwd(self, ev, h, t0, t1):
+    def fwd(self, ev, h, t0, t1, ent=1):
+        """ent=1：訊號隔天收盤進場（實際做得到）；ent=0：訊號當天收盤進場（偏樂觀，收盤前就要先下單）。"""
         ex, by_m, by_y = [], defaultdict(list), defaultdict(list)
         for gi, t in ev:
-            if t < t0 or t > t1 or t + 1 + h >= self.N:
+            if t < t0 or t > t1 or t + ent + h >= self.N:
                 continue
             g = self.gs[gi]["idx"]
-            x = (g[t + 1 + h] / g[t + 1] - 1) - (self.B[t + 1 + h] / self.B[t + 1] - 1)
+            a, b = t + ent, t + ent + h
+            x = (g[b] / g[a] - 1) - (self.B[b] / self.B[a] - 1)
             ex.append(x)
             by_m[self.cal[t][:7]].append(x)
             by_y[self.cal[t][:4]].append(x)
@@ -218,10 +221,10 @@ class Study:
                 "yr": {y: [len(v), r2(np.mean(v) * 100)] for y, v in sorted(by_y.items())}}
 
     # 每週排名：最強 1/5 減最弱 1/5
-    def xs(self, f, h, t0, t1, step=5, min_n=3):
-        sp, tops = [], []
+    def xs(self, f, h, t0, t1, step=5, min_n=3, ladder=False, ent=1):
+        sp, tops, qs = [], [], []
         for t in range(t0, t1 + 1, step):
-            if t + 1 + h >= self.N:
+            if t + ent + h >= self.N:
                 break
             v = []
             for gi, g in enumerate(self.gs):
@@ -230,7 +233,8 @@ class Study:
                 fv = f(gi, t)
                 if fv is None or not np.isfinite(fv):
                     continue
-                v.append((fv, (g["idx"][t + 1 + h] / g["idx"][t + 1]) - (self.B[t + 1 + h] / self.B[t + 1])))
+                a, b = t + ent, t + ent + h
+                v.append((fv, (g["idx"][b] / g["idx"][a]) - (self.B[b] / self.B[a])))
             if len(v) < 20:
                 continue
             v.sort(key=lambda z: z[0])
@@ -239,11 +243,16 @@ class Study:
             bot = np.mean([z[1] for z in v[:q]])
             sp.append(top - bot)
             tops.append(top)
+            if ladder:
+                qs.append([np.mean([z[1] for z in v[k * q:(k + 1) * q if k < 4 else len(v)]]) for k in range(5)])
         if len(sp) < 3:
             return None
         eff = len(sp) / max(1, h / step)
-        return {"spread": r2(np.mean(sp) * 100), "t": r2(np.mean(sp) / (np.std(sp, ddof=1) / math.sqrt(eff))),
-                "top": r2(np.mean(tops) * 100)}
+        out = {"spread": r2(np.mean(sp) * 100), "t": r2(np.mean(sp) / (np.std(sp, ddof=1) / math.sqrt(eff))),
+               "top": r2(np.mean(tops) * 100)}
+        if ladder:
+            out["q"] = [r2(np.mean([z[k] for z in qs]) * 100) for k in range(5)]   # 最弱 1/5 → 最強 1/5
+        return out
 
     # 投資組合：每 step 天挑分數最高的 K 個主題（等權），隔天收盤進場
     def port(self, score, K, t0, t1, step=5, cost=COST, min_n=3, gs=None, filt=None):
@@ -462,6 +471,65 @@ def segment(st, sub_st, t0, t1):
     return out
 
 
+def round3(st, t0, t1):
+    """第三輪（2026-12-21）：(A) 計算週期掃描；(B) 縱軸「動能」細看；(C) ★轉強的短線（1～10 天）。"""
+    gs, B, R = st.gs, st.B, st.R
+    out = {}
+    # (A) 計算週期掃描：橫軸（相對強弱）排名的預測力、前 20 名組合
+    A = {}
+    for p in PERIODS:
+        fx = lambda gi, t, p=p: R[p][gi][0][t]  # noqa: E731
+        rr, dd = st.port(fx, 20, t0, t1)
+        b50, _ = st.bench_rets(st.E50, t0, t1)
+        e50 = np.array(rr) - np.array(b50)
+        A[p] = {"xs20": st.xs(fx, 20, t0, t1, ladder=True), "xs60": st.xs(fx, 60, t0, t1),
+                "top20": perf(rr, dd, t0, t1), "top10": perf(*st.port(fx, 10, t0, t1), t0, t1),
+                "t_0050": r2(e50.mean() / (e50.std(ddof=1) / math.sqrt(len(e50)))) if len(e50) > 2 else None}
+    out["periods"] = A
+    # (B) 縱軸動能：各週期、各持有天數的排名預測力（含五等分），以及「只看比大盤強的主題」時動能有沒有用
+    Bv = {}
+    for p in (20, 60, 120):
+        fy = lambda gi, t, p=p: R[p][gi][1][t]  # noqa: E731
+        d = {f"h{h}": st.xs(fy, h, t0, t1, ladder=(h in (5, 20))) for h in (3, 5, 10, 20, 60)}
+        d["h5_當天進場"] = st.xs(fy, 5, t0, t1, ent=0)
+        # 只在 x ≥ 100（比大盤強）的主題裡比動能高低
+        fyc = lambda gi, t, p=p: R[p][gi][1][t] if R[p][gi][0][t] >= 100 else None  # noqa: E731
+        d["h20_只看x≥100"] = st.xs(fyc, 20, t0, t1)
+        # 動能的變化（最近 5 天動能升多少）
+        fdy = lambda gi, t, p=p: R[p][gi][1][t] - R[p][gi][1][t - 5] if t >= 5 else None  # noqa: E731
+        d["動能5日變化_h10"] = st.xs(fdy, 10, t0, t1)
+        Bv[p] = d
+    # 在 120 日前 20 名裡，用 60 日動能再挑：動能前一半 vs 後一半
+    x120 = lambda gi, t: R[120][gi][0][t]  # noqa: E731
+    for p in (20, 60, 120):
+        def filt_hi(gi, t, p=p):
+            return R[p][gi][1][t] >= 100
+        def filt_lo(gi, t, p=p):
+            return R[p][gi][1][t] < 100
+        Bv[f"前20名中_動能{p}≥100"] = perf(*st.port(x120, 20, t0, t1, filt=filt_hi), t0, t1)
+        Bv[f"前20名中_動能{p}<100"] = perf(*st.port(x120, 20, t0, t1, filt=filt_lo), t0, t1)
+    out["y"] = Bv
+    # (C) ★轉強短線：1、2、3、5、10 天；當天收盤進場（樂觀）與隔天收盤進場（實際）
+    C = {}
+    alld = st.cached("all", st.all_days)
+    C["隨機主題日"] = {f"h{h}": [st.fwd(alld, h, t0, t1, ent=0).get("ex"), st.fwd(alld, h, t0, t1, ent=1).get("ex")] for h in (1, 2, 3, 5, 10)}
+    rk = {}
+    def is_top(gi, t):
+        if t not in rk:
+            v = sorted(((R[120][g][0][t], g) for g in range(len(gs)) if gs[g]["n"][t] >= 3 and np.isfinite(R[120][g][0][t])), reverse=True)
+            rk[t] = {g for _, g in v[:20]}
+        return gi in rk[t]
+    for p in (20, 60, 120):
+        f = lambda gi, t, p=p: t >= 11 and R[p][gi][0][t] >= 100 and R[p][gi][1][t] >= 100 and R[p][gi][0][t - 11] < 100  # noqa: E731
+        e = st.cached(f"r3star{p}", lambda f=f: st.onsets(f))
+        C[f"★{p}"] = {f"h{h}": [st.fwd(e, h, t0, t1, ent=0), st.fwd(e, h, t0, t1, ent=1)] for h in (1, 2, 3, 5, 10)}
+    f60 = lambda gi, t: t >= 11 and R[60][gi][0][t] >= 100 and R[60][gi][1][t] >= 100 and R[60][gi][0][t - 11] < 100 and is_top(gi, t)  # noqa: E731
+    e = st.cached("r3star60top", lambda: st.onsets(f60))
+    C["★60且在120日前20名"] = {f"h{h}": [st.fwd(e, h, t0, t1, ent=0), st.fwd(e, h, t0, t1, ent=1)] for h in (1, 3, 5, 10, 20)}
+    out["star_short"] = C
+    return out
+
+
 def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
     S, ew, e50, themes, subs = build(data, stocks, cal, bench_adj, themes_csv, sub_csv, log)
     st = Study(cal, S, ew, e50, themes)
@@ -472,6 +540,10 @@ def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
         if t1 - t0 < 60:
             continue
         res["segments"][name] = segment(st, sub_st, t0, t1)
+        if name in ("2018-2021", "2022-2026", "2018-2026"):
+            res["segments"][name]["round3"] = round3(st, t0, t1)
+            r3 = res["segments"][name]["round3"]
+            log(f"  [{name}] 第三輪：週期掃描 前20名年化 " + "、".join(f"{p}日 {r3['periods'][p]['top20']['cagr']}%" for p in PERIODS))
         seg = res["segments"][name]
         s = seg["events"]["star60(現行)"][20]
         bse = seg["events"]["隨機主題日（基準）"][20]
