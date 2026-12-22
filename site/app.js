@@ -24,6 +24,15 @@
   let ichart, rchart, curIdx = null, curRS = null;      // curIdx：目前大盤圖的資料（已對齊個股日期）
   let idxMode = 'auto';
   try { idxMode = localStorage.getItem('idxMode') || 'auto'; } catch (e) {}
+  // 整體統計：平常收合，記住上次是展開還是收合
+  try { if (localStorage.getItem('statsOpen') === '1') $('stats').open = true; } catch (e) {}
+  // 捲到接近頁面最底時收合，網頁變短會讓畫面往上跳；先把頁面高度撐到目前看到的位置，展開時再拿掉
+  $('stats').querySelector('summary').addEventListener('click', () => {
+    document.documentElement.style.minHeight = $('stats').open ? Math.ceil(scrollY + innerHeight) + 'px' : '';
+  });
+  $('stats').addEventListener('toggle', () => {
+    try { localStorage.setItem('statsOpen', $('stats').open ? '1' : '0'); } catch (e) {}
+  });
 
   // ---------- 格式
   const pct = (x, d = 1) => {
@@ -208,13 +217,11 @@
     });
     const stocks = new Set(view.map(s => s.code)).size;
     const cell = (f) => rows.map(f).join('');
-    $('stats').innerHTML = `
-      <div class="big">
-        <div class="kv"><span>訊號數</span><b>${view.length.toLocaleString()}</b></div>
-        <div class="kv"><span>個股數</span><b>${stocks.toLocaleString()}</b></div>
-      </div>
+    // 收合時也看得到的兩個數字，放在標題那一行
+    $('stN').textContent = view.length.toLocaleString();
+    $('stS').textContent = stocks.toLocaleString();
+    $('statsBody').innerHTML = `
       <div>
-        <div class="title">整體統計 <span class="muted" style="font-weight:normal;font-size:12px">（依目前篩選條件）</span></div>
         <table>
           <tr><th></th><th>+5日</th><th>+10日</th><th>+20日</th></tr>
           <tr><td>樣本數</td>${cell(r => `<td>${r.n.toLocaleString()}</td>`)}</tr>

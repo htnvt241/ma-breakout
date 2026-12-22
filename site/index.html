@@ -89,7 +89,14 @@
       <input type="search" id="fQ" placeholder="代號或公司">
     </div>
 
-    <div class="stats card" id="stats"></div>
+    <details class="stats card" id="stats">
+      <summary>
+        <span class="title"><span class="tri">▶</span>整體統計 <span class="sub">（依目前篩選條件）</span></span>
+        <span class="kv">訊號數 <b id="stN">—</b></span>
+        <span class="kv">個股數 <b id="stS">—</b></span>
+      </summary>
+      <div class="stats-body" id="statsBody"></div>
+    </details>
 
     <div class="table-wrap">
       <table id="tbl">
