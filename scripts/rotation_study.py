@@ -530,7 +530,7 @@ def round3(st, t0, t1):
     return out
 
 
-ROUNDS = {"4"}   # 這次要跑哪幾輪（前三輪的結論已記在 README，要重跑時把 "1-3" 加回來）
+ROUNDS = {"5"}   # 這次要跑哪幾輪（前三輪的結論已記在 README，要重跑時把 "1-3" 加回來）
 
 
 def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
@@ -541,6 +541,8 @@ def run(data, stocks, cal, bench_adj, themes_csv, sub_csv, log):
     sub_st = None
     if "4" in ROUNDS:
         res["round4"] = round4(st, data, stocks, log, sub_st)
+    if "5" in ROUNDS:
+        res["round5"] = round5(st, data, stocks, log)
     if "1-3" not in ROUNDS:
         return res
     for name, a, b in SEGMENTS:
@@ -853,3 +855,148 @@ def unmapped(data, stocks, themes_csv, http_get, log):
     out.sort(key=lambda r: -(r["市值(億)"] or 0))
     log(f"  沒有對應到精選主題的股票：{len(out)} 檔（全部 {len(stocks)} 檔）")
     return out
+
+
+# ---------------------------------------------------------------- 第五輪（2026-12-22）：均線排列的長均線 100／120／150／200 日
+LONG_MAS = (100, 120, 150, 200)
+
+
+def signal_variant(adj, long_n):
+    """和 signals.compute_stock 相同，只把條件 1 的 120MA 換成 long_n 日均線。long_n=120 必須和網站完全相同。"""
+    import signals as SG
+    c = np.asarray(adj, dtype=float)
+    ma = {n: SG.moving_average(c, n) for n in (5, 10, 20, 60, long_n)}
+    s5, s10, s20 = (SG.shift_ratio(ma[n], SG.SLOPE_K) for n in (5, 10, 20))
+    pmax = SG.prior_max(c, SG.BREAK_N)
+    with np.errstate(invalid="ignore"):
+        sig = ((ma[20] > ma[60]) & (ma[60] > ma[long_n]) & (c > pmax)
+               & (s5 > 0) & (s10 > 0) & (s20 > 0) & (s5 > s10) & (s5 > s20))
+    typ, _ = SG.classify(sig)
+    return sig, typ
+
+
+def round5(st, data, stocks, log):
+    """均線排列「20MA > 60MA > N 日線」的 N 換成 100／120／150／200，首次訊號的事後表現比較。"""
+    import signals as SG
+    cal, N, gs, S = st.cal, st.N, st.gs, st.S
+    ci = {d: i for i, d in enumerate(cal)}
+    info = {s[0]: s for s in stocks}
+    G = len(gs)
+    X = np.vstack([st.R[120][g][0] for g in range(G)])
+    NN = np.vstack([g["n"] for g in gs])
+    ok = np.isfinite(X) & (NN > 0)          # 和網站 ◆ 相同（有成分股資料就排名）
+    rank = np.where(ok, np.argsort(np.argsort(np.where(ok, -X, np.inf), axis=0), axis=0) + 1, 10 ** 6)
+    mem_of = defaultdict(list)
+    for g in range(G):
+        for c in gs[g]["mem"]:
+            mem_of[c].append(g)
+    codes = [c for c in data if c in S]
+    cidx = {c: i for i, c in enumerate(codes)}
+    px = {c: S[c]["adj"] for c in codes}
+    RM = np.nan_to_num(np.vstack([S[c]["ret"] for c in codes]).astype(np.float32))
+    a20 = {c: rolling_mean(S[c]["amt"], 20) for c in codes}
+
+    def entry_ok(code, t):
+        a = t + 1
+        if a >= N or not np.isfinite(px[code][a]):
+            return False
+        p, j = px[code], t
+        while j >= 0 and not np.isfinite(p[j]):
+            j -= 1
+        return j >= 0 and p[a] / p[j] - 1 < LIMIT_UP
+
+    def fwd_ex(code, t, h):
+        a, b = t + 1, t + 1 + h
+        if b >= N:
+            return None
+        p, j = px[code], b
+        while j > a and not np.isfinite(p[j]):
+            j -= 1
+        if not np.isfinite(p[a]):
+            return None
+        r = p[j] / p[a] - 1 - COST
+        return r - (st.B[b] / st.B[a] - 1), r - (st.E50[b] / st.E50[a] - 1)
+
+    def portfolio(sel, H, t0, t1):
+        diff = np.zeros((len(codes), N + 1), dtype=np.int32)
+        ent = np.zeros(N + 1)
+        for code, t in sel:
+            a = t + 1
+            diff[cidx[code], a + 1] += 1
+            diff[cidx[code], min(N, a + H + 1)] -= 1
+            ent[a + 1] += 1
+        cnt = np.cumsum(diff[:, :N], axis=1)
+        n = cnt.sum(axis=0).astype(float)
+        dly = np.where(n > 0, ((cnt * RM).sum(axis=0) - COST * ent[:N]) / np.maximum(n, 1), 0.0)
+        daily = dly[t0 + 1:min(t1, N - 1) + 1]
+        dates = cal[t0 + 1:min(t1, N - 1) + 1]
+        v = np.cumprod(1 + daily)
+        yr = {}
+        for y in sorted({d[:4] for d in dates}):
+            ii = [k for k, d in enumerate(dates) if d[:4] == y]
+            v0 = v[ii[0] - 1] if ii[0] > 0 else 1.0
+            yr[y] = r1((v[ii[-1]] / v0 - 1) * 100)
+        return {"cagr": r1((v[-1] ** (245 / len(daily)) - 1) * 100),
+                "mdd": r1(float(np.min(v / np.maximum.accumulate(v) - 1)) * 100), "yr": yr,
+                "avg_hold": r1(float(n[t0 + 1:min(t1, N - 1) + 1].mean()))}
+
+    out = {"rules": "只看首次訊號、成交額≥1000萬、隔天收盤買（收盤漲≥9.5%視為買不到）、扣成本0.47%；"
+                    "前20名主題＝訊號當天120日強度排名（同網站◆）；組合＝每個訊號都買、等權"}
+    for L in LONG_MAS:
+        ev = []
+        n_all = 0
+        for code in codes:
+            rows = data[code]
+            if len(rows) < L + 10:
+                continue
+            listed = info[code][4] if code in info and len(info[code]) > 4 else ""
+            sig, typ = signal_variant([r[5] for r in rows], L)
+            if L == 120:   # 自我檢查：120 日版本必須和網站規則一模一樣
+                ref = SG.compute_stock([r[5] for r in rows])
+                assert np.array_equal(ref["sig"], sig) and np.array_equal(ref["type"], typ), code
+            for k in np.nonzero(sig & (typ == SG.TYPE_FIRST))[0]:
+                d = rows[k][0]
+                if d < "2018-01-01" or (listed and d < listed) or d not in ci:
+                    continue
+                t = ci[d]
+                n_all += 1
+                if not a20[code][t] >= MIN_AMT or not entry_ok(code, t):
+                    continue
+                gl = mem_of.get(code, [])
+                br = min(rank[g, t] for g in gl) if gl else 10 ** 6
+                ev.append((code, t, bool(br <= 20)))
+        res = {}
+        for name, a, b in SEG4:
+            t0, t1 = st.span(a, b)
+            seg = {}
+            for gname, f in (("全部首次", lambda e: True), ("前20名主題", lambda e: e[2])):
+                sel = [(e[0], e[1]) for e in ev if f(e) and t0 <= e[1] <= t1]
+                g = {"n": len(sel), "per_year": r1(len(sel) / max(1, (t1 - t0) / 245))}
+                for H in (20, 60):
+                    g[f"組合{H}"] = portfolio(sel, H, t0, t1)
+                    xs = [fwd_ex(c, t, H) for c, t in sel]
+                    xs = [x for x in xs if x]
+                    if xs:
+                        bm = defaultdict(list)
+                        for (c, t), x in zip(sel, [fwd_ex(c, t, H) for c, t in sel]):
+                            if x:
+                                bm[cal[t][:7]].append(x[0])
+                        mm = [float(np.mean(v)) for v in bm.values()]
+                        sd = float(np.std(mm, ddof=1)) if len(mm) > 1 else 0
+                        g[f"每筆{H}"] = {"ex": r2(np.mean([x[0] for x in xs]) * 100), "ex50": r2(np.mean([x[1] for x in xs]) * 100),
+                                         "hit": r1(np.mean([x[0] > 0 for x in xs]) * 100),
+                                         "t": r2(np.mean(mm) / (sd / math.sqrt(len(mm)))) if sd > 0 else None}
+                seg[gname] = g
+            seg["0050"] = st_bench(st.E50, t0, t1, cal)
+            res[name] = seg
+        out[str(L)] = res
+        s9 = res["2018-2026"]
+        log(f"  第五輪 {L}MA：首次訊號 {n_all} 筆；九年組合年化（持有20/60天）全部 {s9['全部首次']['組合20']['cagr']}/{s9['全部首次']['組合60']['cagr']}%、"
+            f"前20名主題 {s9['前20名主題']['組合20']['cagr']}/{s9['前20名主題']['組合60']['cagr']}%")
+    return out
+
+
+def st_bench(arr, t0, t1, cal):
+    b = min(t1, len(arr) - 1)
+    v = arr[t0:b + 1] / arr[t0]
+    return {"cagr": r1((v[-1] ** (245 / (b - t0)) - 1) * 100), "mdd": r1(float(np.min(v / np.maximum.accumulate(v) - 1)) * 100)}
