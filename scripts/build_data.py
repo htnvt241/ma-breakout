@@ -706,7 +706,8 @@ def main():
         except Exception as e:  # noqa: BLE001
             import traceback
             log(f"RS 研究失敗：{e}\n{traceback.format_exc()}")
-    rot_study = None
+    # 沒勾分析時沿用網站上前一次的分析結果，避免之後的每日更新把它蓋掉（2026-12-22 第五輪結果就被緊接著的排程更新蓋掉過）
+    rot_study = None if os.environ.get("ROT_STUDY") == "true" else get_prev("data/rot_study.json")
     if os.environ.get("ROT_STUDY") == "true":   # 手動觸發的一次性研究：產業輪動★轉強有效性（結果寫到 data/rot_study.json）
         try:
             import rotation_study
