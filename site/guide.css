@@ -1,0 +1,23 @@
+/* 如何使用 */
+.wrap { max-width: 1060px; }
+.k { color: var(--signal); font-weight: 700; }
+.w { color: var(--warn); font-weight: 700; }
+.hl { color: var(--hl); font-weight: 700; }
+[data-theme="light"] .k { color: #a86f00; }
+.toc { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 18px 0 8px; }
+.toc a { display: block; padding: 12px 16px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); color: var(--text); text-decoration: none; }
+.toc a:hover { border-color: var(--accent); }
+.toc b { display: block; font-size: 16px; } .toc span { color: var(--muted); font-size: 13px; }
+.part { margin-top: 24px; padding: 6px 26px 18px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 15px; line-height: 1.75; scroll-margin-top: 12px; }
+.part h2 { font-size: 22px; margin: 16px 0 6px; padding-bottom: 8px; border-bottom: 2px solid var(--accent); }
+.part h3 { font-size: 17px; margin: 24px 0 6px; }
+.part ul { margin: 4px 0; padding-left: 24px; }
+.part .lead { font-size: 13.5px; }
+.steps { list-style: none; counter-reset: st; padding-left: 34px; margin: 6px 0; }
+.steps li { counter-increment: st; position: relative; margin: 12px 0; }
+.steps li::before { content: "(" counter(st) ")"; position: absolute; left: -34px; font-weight: 700; color: var(--accent); }
+.steps p { margin: 2px 0 0; }
+table.gt { font-size: 14px; white-space: normal; }
+table.gt td { font-family: inherit; vertical-align: middle; line-height: 1.5; }
+.sw { display: inline-block; width: 26px; height: 2px; vertical-align: middle; margin-right: 4px; }
+@media (max-width: 800px) { .toc { grid-template-columns: 1fr; } .part { padding: 4px 14px 14px; } }

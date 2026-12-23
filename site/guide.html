@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>如何使用 — 均線發散突破</title>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="guide.css">
+<script>try { if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light'; } catch (e) {}</script>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <nav class="tabs"><a href="./">訊號清單</a><a href="sim.html">交易模擬</a><a href="rotation.html">產業輪動圖</a><a href="guide.html" class="on">如何使用</a></nav>
+    <button id="theme" class="theme" title="切換日間／夜間"><span class="knob"></span><span id="themeLabel">夜間</span></button>
+  </header>
+  <h1>如何使用</h1>
+  <p class="muted">內容都來自這個網站自己的歷史回測，完整數字在 GitHub 的 README「已做過的評估」。
+    <span class="k">黃色</span>＝值得照做的重點，<span class="w">紅色</span>＝要小心的地方。</p>
+  <nav class="toc">
+    <a href="#signal"><b>一、均線發散突破訊號</b><span>每天看訊號清單的步驟</span></a>
+    <a href="#rotation"><b>二、產業輪動圖</b><span>每週看哪些主題最強</span></a>
+  </nav>
+
+  <section class="part" id="signal">
+    <h2>一、均線發散突破訊號</h2>
+    <p class="muted lead">以下「比 0050」都是訊號日收盤買進、之後 20 個交易日的平均差距，用 2015～2026 年 29,158 筆首次訊號（成交額 1,000 萬以上）算出，沒有扣交易成本。全部首次訊號平均是 +0.65%。</p>
+
+    <h3>每天的步驟</h3>
+    <ol class="steps">
+      <li><b>只看當天的「首次」訊號，成交額太低的跳過</b>
+        <p>回測一律只算成交額 <span class="k">1,000 萬以上</span>的。低於這個金額，以後可能想賣卻賣不掉。</p></li>
+      <li><b>看 RS 區塊左上角：<span class="rsv s">強</span> <span class="rsv m">普通</span> <span class="rsv w">弱</span></b>
+        <p><span class="k">「強」優先看</span>：平均比 0050 多 <span class="k">1.76%</span>，每天約 3 檔。<br>
+          <span class="w">「弱」直接跳過</span>：平均比 0050 少 <span class="w">0.62%</span>，每天約 2 檔。<br>
+          「普通」和全部訊號的平均差不多。</p></li>
+      <li><b>看 K 線：收盤有沒有創「一年新高」</b>
+        <p>有創一年新高：<span class="k">+1.19%</span>；沒有：只有 +0.11%。<br>
+          <span class="w">只突破最近 60 天的高點沒有差別</span>，所以圖要縮小到看得到一年。</p></li>
+      <li><b>看「主題強度排名」有沒有 <span class="hl">◆</span>（前 20 名）</b>
+        <p>只做 ◆ 的首次訊號、持有 20 天：2018～2026 年<span class="k">年化約 26%</span>，全部首次訊號約 16%，0050 約 22%。<br>
+          <span class="w">不屬於任何主題的訊號最差</span>。主題名單是 2026-12 的名單，往回看會偏樂觀。</p></li>
+      <li><b>看上方大盤圖有沒有「空方訊號」</b>
+        <p><span class="w">2018、2022 這種空頭年，RS 高的股票反而落後</span>，大盤轉弱時要更保守。</p></li>
+      <li><b>看「後來轉強」名單</b>
+        <p>前 10 個交易日內出過訊號、<span class="k">今天 RS 線才創新高</span>的股票，讓你不用自己記。平均每天不到 1 檔，從列出那天算起平均比 0050 多 <span class="k">1.56%</span>。</p></li>
+    </ol>
+
+    <h3>RS 兩條線怎麼看</h3>
+    <div class="table-wrap"><table class="res gt">
+      <thead><tr><th class="l">線</th><th class="l">樣子</th><th class="l">意思</th><th class="l">怎麼用</th></tr></thead>
+      <tbody>
+        <tr><td class="l" rowspan="2"><b>藍線</b><br>RS 評級</td><td class="l"><i class="sw" style="background:var(--rs);height:4px"></i> 亮、粗</td><td class="l">90 分以上：過去一年贏過約 90% 的股票</td><td class="l"><span class="k">最重要的一條</span>，比 0050 多 1.73%</td></tr>
+        <tr><td class="l"><i class="sw" style="background:var(--rs-dim)"></i> 暗、細</td><td class="l">不到 90 分</td><td class="l">80～89 分只和平均差不多；<span class="w">低於 50 分 −0.92%</span></td></tr>
+        <tr><td class="l" rowspan="4"><b>白線</b><br>RS 線<br><span class="muted">個股 ÷ 大盤</span></td><td class="l"><i class="sw" style="background:var(--rsline);height:3px"></i> 最亮、粗</td><td class="l">離一年高點 10% 以內</td><td class="l"><span class="k">比 0050 多 1.12%</span></td></tr>
+        <tr><td class="l"><i class="sw" style="background:var(--rsline-mid)"></i> 灰</td><td class="l">離一年高點 10～20%</td><td class="l">普通</td></tr>
+        <tr><td class="l"><i class="sw" style="background:var(--rsline-far)"></i> 暗灰</td><td class="l">離一年高點超過 20%</td><td class="l"><span class="w">−0.64%，避開</span></td></tr>
+        <tr><td class="l">● 圓點</td><td class="l">創 200 個交易日新高</td><td class="l">加分，但常在訊號之後才出現，不用等它</td></tr>
+      </tbody></table></div>
+    <p><b>強</b>＝評級 90 以上，而且白線離一年高點 20% 以內。<b>弱</b>＝評級低於 50，或白線離一年高點超過 20%。其他是<b>普通</b>。</p>
+
+    <h3>可以省下來不看的</h3>
+    <ul>
+      <li>「最近幾天有沒有比大盤強」：<span class="k">93% 的首次訊號本來就符合</span>，幾乎沒有篩選作用。</li>
+      <li>「已經漲很多就不要」：在「後來轉強」名單裡，設漲幅上限反而變差（只留漲不到 15% 的，從 +1.05% 降到 +0.70%）。</li>
+    </ul>
+
+    <h3>一定要有的心理準備</h3>
+    <ul>
+      <li><span class="w">「強」不是買進保證</span>：20 天後贏 0050 的只有 <span class="w">44%</span>，一半以上會輸。平均比較好，是因為少數股票漲很多。</li>
+      <li>所以<span class="k">不要只壓一兩檔</span>，也不要因為連續幾檔不漲就覺得規則壞了。例：6173 在 2026 年四次首次訊號都是「強」，20 天後只有 5/6 那次贏 0050。</li>
+      <li><span class="w">2025～2026 年的首次訊號放到 60 天，強、普通、弱平均都輸 0050</span>。</li>
+      <li>2015 年以來大部分期間，<span class="w">直接買進 0050 抱著，贏過照全部訊號買賣</span>（可以到「交易模擬」自己試）。</li>
+      <li>回測的股票只含目前還上市櫃的，結果會比實際好一點。</li>
+    </ul>
+    <p class="muted">以上是歷史回測，不保證未來；僅供研究討論，非投資建議。</p>
+  </section>
+
+  <section class="part" id="rotation">
+    <h2>二、產業輪動圖</h2>
+      <p class="lead">重點來自 2018～2026 年九年的回測（共做三次分析，報告在 README「已做過的評估」）。</p>
+      <h3>(1) 先看誰<span class="k">最靠右</span>：「120 日排名」前 20 名（<span class="k">◆</span>）</h3>
+      <ul>
+        <li>每週持有前 20 名主題，九年<span class="k">年化約 29.7%</span>；同期 0050 約 21.1%、全部主題平均約 16%、一般股票約 11%。</li>
+        <li>計算週期用 <span class="k">120 日</span>（預設）。90～150 日在多頭和一般行情都差不多好；60 日在 2022～2026 長多頭明顯變差。</li>
+      </ul>
+      <h3>(2) 前 20 名裡，<span class="k">優先看右上，少碰右下</span></h3>
+      <ul>
+        <li>前 20 名中，在右上「領先」的年化約 <span class="k">30%</span>，在右下「轉弱」的只有約 <span class="w">19%</span>；2018～2021、2022～2026 兩段都是這樣。</li>
+        <li>除此之外，縱軸「動能」高低、朝右上速度、直線度、量放大亮框，回測都<span class="w">沒有明顯幫助</span>，只能當參考。</li>
+      </ul>
+      <h3>(3) 要有心理準備</h3>
+      <ul>
+        <li><span class="k">贏一般股票很確定</span>，但<span class="w">贏 0050 不確定</span>：九年贏 6 年，輸的 2019、2024、2025 都是台積電帶頭的年份。</li>
+        <li><span class="w">躲不過空頭</span>：2018 年約 −4%、2022 年約 −17%。</li>
+        <li>主題名單是 2026-12 的「現在」名單，往回看歷史會「看起來比較準」。</li>
+      </ul>
+      <h3>(4) 實際怎麼做</h3>
+      <ul>
+        <li>每週看一次（例如週五收盤後），排行表按「120日排名」排序，看前 5～20 名，掉出前 20 名的可以考慮換掉。</li>
+        <li>點蝌蚪或「成份」看成分股，挑<span class="k">成交額夠大</span>的股票。</li>
+      </ul>
+      <p class="muted">以上是歷史回測，不保證未來；僅供研究討論，非投資建議。</p>
+    
+  </section>
+</div>
+<script>
+(function () {
+  const root = document.documentElement, lab = document.getElementById('themeLabel');
+  if (root.dataset.theme === 'light') lab.textContent = '日間';
+  document.getElementById('theme').onclick = () => {
+    const light = root.dataset.theme !== 'light';
+    if (light) root.dataset.theme = 'light'; else delete root.dataset.theme;
+    try { localStorage.setItem('theme', light ? 'light' : 'dark'); } catch (e) {}
+    lab.textContent = light ? '日間' : '夜間';
+  };
+})();
+</script>
+</body>
+</html>

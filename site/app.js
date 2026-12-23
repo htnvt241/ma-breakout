@@ -132,6 +132,7 @@
     rchart = mk(RSChart, $('rchart'), { volume: false, xAxis: false, topPad: 24 });
     bindUI();
     refresh(true);
+    loadLate();
   }
 
   const ymd = n => { const s = String(n); return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`; };
@@ -277,6 +278,7 @@
     $('prevBtn').disabled = sel <= 0;
     $('nextBtn').disabled = sel >= view.length - 1;
     showChart(view[sel]);
+    markLate();
   }
 
   async function loadPx(code) {
@@ -448,28 +450,102 @@
     const raw = px.bars.map(b => { const j = ix ? ix.pos.get(b.t) : null; return j == null ? null : b.c / ix.bars[j].c; });
     const base = raw.find(v => v != null);
     const line = raw.map(v => v == null ? null : v / base * 100);
-    // 創一年新高：比前 250 個交易日（至少要有 120 天資料）都高
-    const nh = line.map((v, i) => {
-      if (v == null) return false;
+    // 前 n 個交易日（不含當天，至少要有 120 天資料）RS 線的最高點；資料不夠＝null
+    const priorMax = (i, n) => {
       let m = -Infinity, cnt = 0;
-      for (let k = Math.max(0, i - 250); k < i; k++) if (line[k] != null) { cnt++; if (line[k] > m) m = line[k]; }
-      return cnt >= 120 && v > m;
-    });
-    curRS = { key, line, nh };
-    rchart.setData({ bars: px.bars, rs: px.rs, line, nh, from: Math.max(0, (si ?? px.bars.length - 1) - 60),
+      for (let k = Math.max(0, i - n); k < i; k++) if (line[k] != null) { cnt++; if (line[k] > m) m = line[k]; }
+      return cnt >= 120 ? m : null;
+    };
+    // 圓點：創 200 日新高。離一年高點：和近 250 個交易日（含當天）最高點的距離
+    const nh = line.map((v, i) => { const m = v == null ? null : priorMax(i, RS_DOT); return m != null && v > m; });
+    const dist = line.map((v, i) => { const m = v == null ? null : priorMax(i, 250); return m == null ? null : v / Math.max(m, v) - 1; });
+    curRS = { key, line, nh, dist, si };
+    rchart.setData({ bars: px.bars, rs: px.rs, line, nh, dist, vline: si, from: Math.max(0, (si ?? px.bars.length - 1) - 60),
       view: { spacing: chart.spacing, right: chart.right } });
     rsLegend(null);
   }
 
+  // 訊號日的 RS 判斷（門檻來自 2015～2026 首次訊號回測，見 README「RS 兩條線怎麼用在首次訊號上」）
+  // 強：評級 ≥ 90 且 RS 線離一年高點 20% 以內；弱：評級 < 50 或離一年高點超過 20%；其餘普通
+  const RS_DOT = 200;
+  function rsVerdict(r, d) {
+    if (r == null || d == null) return null;
+    if (r < 50 || d < -0.2) return ['w', '弱'];
+    return r >= 90 ? ['s', '強'] : ['m', '普通'];
+  }
+
   function rsLegend(i) {
     if (!curPx) return;
-    if (i == null) i = curPx.bars.length - 1;
+    const si = curRS && curRS.si != null ? curRS.si : (curSig ? curPx.idx.get(curSig.d) : null);
+    if (i == null) i = si ?? curPx.bars.length - 1;      // 滑鼠不在圖上時，固定顯示訊號日
     const r = curPx.rs[i], L = curRS ? curRS.line[i] : null;
-    const lab = r == null ? '<span class="muted">—（上市櫃未滿 240 個交易日）</span>'
-      : `<b style="color:var(--rs)">${r}</b>${r >= 90 ? ' <span class="muted">領頭羊</span>' : r >= 80 ? ' <span class="muted">強勢</span>' : r >= 70 ? ' <span class="muted">達門檻</span>' : ''}`;
-    $('rLegend').innerHTML = `<b>${curPx.bars[i].t}</b><span><b style="color:var(--rs)">RS 評級</b> ${lab}</span>` +
-      (curRS ? `<span style="color:var(--rsline)">RS 線 ${L == null ? '—' : L.toFixed(1)}${curRS.nh[i] ? ' ●創一年新高' : ''}` +
-        ` <span class="muted">（÷${IDX_NAME[curRS.key]}）</span></span>` : '');
+    const lab = r == null ? '<span class="muted">—（上市櫃未滿 240 個交易日）</span>' : `<b style="color:var(--rs)">${r}</b>`;
+    const D = curRS ? curRS.dist[i] : null, v = i === si && curRS ? rsVerdict(r, D) : null;
+    let h = `<b>${i === si ? '訊號日 ' : ''}${curPx.bars[i].t}</b>` +
+      (v ? `<span class="rsv ${v[0]}">${v[1]}</span>` : '') +
+      `<span><b style="color:var(--rs)">RS 評級</b> ${lab}</span>`;
+    if (curRS && L != null) {
+      h += D == null ? '<span class="muted">RS 線資料未滿 120 天</span>'
+        : `<span>RS 線離一年高點 <b>${D > -0.0005 ? '0%（就在高點）' : '−' + (-D * 100).toFixed(1) + '%'}</b></span>`;
+      if (curRS.nh[i]) h += '<span>● 創 200 日新高</span>';
+      if (i === si && !curRS.nh[i]) {       // 訊號日沒圓點：之後 10 天內哪天才出現
+        for (let k = 1; k <= 10 && i + k < curPx.bars.length; k++) if (curRS.nh[i + k]) {
+          h += `<span class="muted">● ${curPx.bars[i + k].t.slice(5).replace('-', '/')} 才創 200 日新高</span>`; break;
+        }
+      }
+      h += `<span class="muted">（÷${IDX_NAME[curRS.key]}）</span>`;
+    }
+    $('rLegend').innerHTML = h;
+  }
+
+  // ---------- 「後來轉強」名單（後台算好，見 scripts/late.py）
+  let LATE = null, lateH = 0;
+  async function loadLate() {
+    let js;
+    try { js = await getJSON('data/late.json'); } catch (e) { return; }      // 沒有這個檔就不顯示這一區
+    const list = STOCKS.list;
+    LATE = new Map();
+    for (const r of js.rows) {
+      const o = {};
+      js.fields.forEach((f, i) => { o[f] = r[i]; });
+      const st = list[o.s];
+      o.code = st[0]; o.name = st[1]; o.ind = st[3];
+      if (!LATE.has(o.d)) LATE.set(o.d, []);
+      LATE.get(o.d).push(o);
+    }
+    const days = js.days.slice().reverse();
+    // 最近 20 個交易日全部列出（0 檔也列），更早的只列有股票的日子
+    $('lDay').innerHTML = days.filter((d, i) => i < 20 || LATE.has(d))
+      .map((d, i) => `<option value="${d}">${d}（${(LATE.get(d) || []).length} 檔）${i === 0 ? ' 最新' : ''}</option>`).join('');
+    $('lDay').addEventListener('change', renderLate);
+    $('lBody').addEventListener('click', e => {
+      const tr = e.target.closest('tr[data-c]');
+      if (!tr) return;
+      const s = SIGS.find(x => x.code === tr.dataset.c && x.d === tr.dataset.d);
+      if (!s) return;
+      const i = view.indexOf(s);
+      if (i >= 0) select(i);
+      else { showChart(s); $('navPos').textContent = '後來轉強名單'; }       // 被目前的篩選條件擋住：只換圖，不動清單
+      markLate();
+    });
+    $('lateBox').classList.remove('hidden');
+    $('lInfo').dataset.warn = js.missing.length || js.errors ? '⚠️ 這次有部分股票算不出來（大盤指數資料缺少或計算失敗），名單可能不完整。' : '';
+    renderLate();
+  }
+  function renderLate() {
+    const rows = LATE.get($('lDay').value) || [];
+    $('lBody').innerHTML = rows.length ? rows.map(o => `<tr data-c="${o.code}" data-d="${o.sd}"><td class="l"><b>${o.code}</b></td><td class="l">${o.name}</td>` +
+      `<td class="l muted">${o.ind}</td><td class="l">${dShort(o.sd)}</td><td>${o.n}</td><td>${pctSpan(o.g)}</td><td><b style="color:var(--rs)">${o.rs}</b></td>` +
+      `<td>${String(o.c)}</td><td>${amtFmt(o.amt)}</td><td>${pctSpan(o.r20)}</td><td>${pctSpan(o.rn)}</td></tr>`).join('')
+      : '<tr class="none"><td colspan="11" class="l muted">這一天沒有符合的股票（平均每天不到 1 檔，沒有是正常的）</td></tr>';
+    $('lInfo').textContent = $('lInfo').dataset.warn || '點一列就會在上方顯示 K 線圖';
+    lateH = Math.max(lateH, $('lWrap').offsetHeight);      // 只變高不變矮，換日期時下面的清單不會跳
+    $('lWrap').style.minHeight = lateH + 'px';
+    markLate();
+  }
+  function markLate() {
+    document.querySelectorAll('#lBody tr[data-c]').forEach(tr =>
+      tr.classList.toggle('sel', !!curSig && tr.dataset.c === curSig.code && tr.dataset.d === curSig.d));
   }
 
   function legend(i) {

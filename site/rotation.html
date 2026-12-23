@@ -11,7 +11,7 @@
 <body>
 <div class="wrap rwrap">
   <header class="top">
-    <nav class="tabs"><a href="./">訊號清單</a><a href="sim.html">交易模擬</a><a href="rotation.html" class="on">產業輪動圖</a></nav>
+    <nav class="tabs"><a href="./">訊號清單</a><a href="sim.html">交易模擬</a><a href="rotation.html" class="on">產業輪動圖</a><a href="guide.html#rotation">如何使用</a></nav>
     <button id="theme" class="theme" title="切換日間／夜間"><span class="knob"></span><span id="themeLabel">夜間</span></button>
   </header>
   <div class="rhead">
@@ -98,35 +98,6 @@
     <p><b>120 日強度排名</b>：每天把所有主題用「120 日週期、和全市場等權平均比」的相對強弱由大到小排名（不管左邊選什麼週期、比較對象都一樣）。2018～2026 年的回測裡，這是唯一穩定有效的指標，前 20 名在圖上和表上用 <span class="hlt">◆</span> 標出。</p>
     <details id="checkBox"><summary>資料檢查（產業輪動）</summary><div id="checkBody">載入中…</div></details>
   </section>
-
-  <details class="howto" id="howto">
-    <summary><span class="tri">▶</span> 怎麼用？</summary>
-    <div class="howto-body">
-      <p class="lead">重點來自 2018～2026 年九年的回測（共做三次分析，報告在 README「已做過的評估」）。</p>
-      <h4>(1) 先看誰<span class="hl">最靠右</span>：「120 日排名」前 20 名（<span class="hl">◆</span>）</h4>
-      <ul>
-        <li>每週持有前 20 名主題，九年<span class="hl">年化約 29.7%</span>；同期 0050 約 21.1%、全部主題平均約 16%、一般股票約 11%。</li>
-        <li>計算週期用 <span class="hl">120 日</span>（預設）。90～150 日在多頭和一般行情都差不多好；60 日在 2022～2026 長多頭明顯變差。</li>
-      </ul>
-      <h4>(2) 前 20 名裡，<span class="hl">優先看右上，少碰右下</span></h4>
-      <ul>
-        <li>前 20 名中，在右上「領先」的年化約 <span class="hl">30%</span>，在右下「轉弱」的只有約 <span class="warn">19%</span>；2018～2021、2022～2026 兩段都是這樣。</li>
-        <li>除此之外，縱軸「動能」高低、朝右上速度、直線度、量放大亮框，回測都<span class="warn">沒有明顯幫助</span>，只能當參考。</li>
-      </ul>
-      <h4>(3) 要有心理準備</h4>
-      <ul>
-        <li><span class="hl">贏一般股票很確定</span>，但<span class="warn">贏 0050 不確定</span>：九年贏 6 年，輸的 2019、2024、2025 都是台積電帶頭的年份。</li>
-        <li><span class="warn">躲不過空頭</span>：2018 年約 −4%、2022 年約 −17%。</li>
-        <li>主題名單是 2026-12 的「現在」名單，往回看歷史會「看起來比較準」。</li>
-      </ul>
-      <h4>(4) 實際怎麼做</h4>
-      <ul>
-        <li>每週看一次（例如週五收盤後），排行表按「120日排名」排序，看前 5～20 名，掉出前 20 名的可以考慮換掉。</li>
-        <li>點蝌蚪或「成份」看成分股，挑<span class="hl">成交額夠大</span>的股票。</li>
-      </ul>
-      <p class="muted">以上是歷史回測，不保證未來；僅供研究討論，非投資建議。</p>
-    </div>
-  </details>
 </div>
 <div id="mBack" class="mback hidden">
   <div class="mbox card" role="dialog" aria-modal="true">

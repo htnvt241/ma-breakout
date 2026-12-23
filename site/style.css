@@ -1,14 +1,14 @@
 :root {
   --bg: #0b0d10; --panel: #12151a; --panel2: #171b21; --border: #262b33; --grid: #1c2027;
   --text: #e7e9ec; --muted: #8b929c; --cross: #c9ced6; --accent: #4a8df0;
-  --up: #f0504c; --down: #2cb36b; --signal: #ffe100; --signal-bear: #39ff14; --signal-bear-edge: #06210a; --rs: #29b6f6; --rsline: #d7dbe0;
+  --up: #f0504c; --down: #2cb36b; --signal: #ffe100; --signal-bear: #39ff14; --signal-bear-edge: #06210a; --rs: #29b6f6; --rs-dim: #2f6480; --rsline: #ffffff; --rsline-mid: #8b929c; --rsline-far: #4b525c; --hl: #ff9f1a; --warn: #ff6b6b;
   --ma5: #b38cff; --ma10: #f2a93b; --ma20: #ff6fa3; --ma60: #4cc76b; --ma120: #6f7dff;
   --mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, "Liberation Mono", monospace;
 }
 [data-theme="light"] {
   --bg: #f6f7f9; --panel: #ffffff; --panel2: #f1f3f6; --border: #dde1e7; --grid: #eef0f3;
   --text: #1d2228; --muted: #6b7380; --cross: #3a4048; --accent: #2f6fdb;
-  --up: #e0302b; --down: #13995a; --signal: #e0a800; --signal-bear: #1fc40a; --signal-bear-edge: #0b3d05; --rs: #0277bd; --rsline: #4a515b;
+  --up: #e0302b; --down: #13995a; --signal: #e0a800; --signal-bear: #1fc40a; --signal-bear-edge: #0b3d05; --rs: #0277bd; --rs-dim: #9cc4dc; --rsline: #14181d; --rsline-mid: #8a919b; --rsline-far: #c6cbd2; --hl: #d96b00; --warn: #d63031;
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--bg); color: var(--text);
@@ -180,3 +180,14 @@ table.res .l { text-align: left; font-family: inherit; }
 .lc.small { height: 200px; }
 .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; }
 @media (max-width: 1000px) { .cols { grid-template-columns: 1fr; } }
+
+/* RS 區塊左上角：訊號日的 RS 判斷（強／普通／弱） */
+.rsv { display: inline-block; border-radius: 4px; padding: 0 9px; font-weight: 700; text-shadow: none; }
+.rsv.s { background: var(--signal); color: #2b2600; }
+.rsv.m { background: var(--border); color: var(--text); }
+.rsv.w { background: transparent; color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
+
+/* 後來轉強名單 */
+table.late tbody tr[data-c] { cursor: pointer; }
+table.late tbody tr[data-c]:hover { background: var(--panel2); }
+table.late tbody tr.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }

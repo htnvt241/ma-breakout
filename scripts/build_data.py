@@ -36,6 +36,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import index_data as IDX  # noqa: E402
 import rotation as ROT  # noqa: E402
 import rs as RS  # noqa: E402
+import late as LATE  # noqa: E402
 import signals as S  # noqa: E402
 import sim_data as SIM  # noqa: E402
 from official import NO_DATA, Official, official_ret, weekdays  # noqa: E402
@@ -747,6 +748,8 @@ def main():
         json.dump(ioff.cache(idx_fetch), fh, separators=(",", ":"))
 
     stock_list, rows_out, flags = [], [], []
+    late_rows, late_err = [], []            # 「後來轉強」名單
+    idx_close = {k: {r[0]: r[4] for r in v} for k, v in idx_rows.items()}
 
     def theme_ranks(code, d):
         """這檔股票所屬的每個主題在訊號當天的 120 日強度排名：[[主題序號, 名次（0＝沒有排名）], ...]，名次好的在前。"""
@@ -796,6 +799,14 @@ def main():
                 r4(fw["rn"]), r4(fw["hi"]), r4(fw["lo"]),
                 theme_ranks(code, d),
             ])
+
+        ic = idx_close.get("TWOII" if market else "TWII")
+        if ic:
+            try:
+                for x in LATE.for_stock(rows, res, listed, ic, rs_map.get(code, {}), sig_start_s):
+                    late_rows.append([x[0], idx] + x[1:])
+            except Exception as e:  # noqa: BLE001  這個名單出錯不擋網站發布
+                late_err.append(f"{code} {e}")
 
         k0 = next((k for k, d in enumerate(dates) if d >= px_start.isoformat()), len(dates))
         if k0 < len(dates):   # K 線圖只放 px_start 之後（檔案比較小）；更早的只給交易模擬用
@@ -874,6 +885,13 @@ def main():
               "r5", "r10", "r20", "b5", "b10", "b20", "rn", "hi", "lo", "th"]
     with open(os.path.join(OUT, "data", "signals.json"), "w", encoding="utf-8") as fh:
         json.dump({"fields": fields, "rows": rows_out, "themes": th_names}, fh, ensure_ascii=False, separators=(",", ":"))
+    late_rows.sort(key=lambda x: (x[0], x[5], x[7]), reverse=True)
+    log(f"後來轉強名單：{len(late_rows)} 筆，最新一天 {sum(1 for x in late_rows if x[0] == last_date)} 檔"
+        + (f"；⚠️ 失敗 {len(late_err)} 檔 {late_err[:5]}" if late_err else ""))
+    with open(os.path.join(OUT, "data", "late.json"), "w", encoding="utf-8") as fh:
+        json.dump({"fields": LATE.FIELDS, "rows": late_rows, "days": [d for d in cal if d >= sig_start_s],
+                   "missing": [k for k in IDX.INDEXES if k not in idx_close], "errors": len(late_err)},
+                  fh, ensure_ascii=False, separators=(",", ":"))
     with open(os.path.join(OUT, "data", "stocks.json"), "w", encoding="utf-8") as fh:
         json.dump({"fields": ["code", "name", "market", "industry", "listed", "tib"], "list": stock_list,
                    "list_date": list_date, "all": stocks},

@@ -401,8 +401,8 @@
   // 沿用 KChart 的縮放、平移、十字線與連動，只換畫法。
   class RSChart extends KChart {
     setData(d) {
-      // d: {bars（只用日期與長度）, rs:[1～99 或 null], line:[數值或 null], nh:[是否創新高], from, view}
-      Object.assign(this, { bars: d.bars, rs: d.rs, line: d.line, nh: d.nh || [], from: d.from || 0 });
+      // d: {bars（只用日期與長度）, rs:[1～99 或 null], line:[數值或 null], nh:[是否創新高], dist:[RS 線離一年高點多遠，0～−1 或 null], from, view}
+      Object.assign(this, { bars: d.bars, rs: d.rs, line: d.line, nh: d.nh || [], dist: d.dist || [], vline: d.vline ?? null, from: d.from || 0 });
       if (d.view && d.view.spacing != null) this.setView(d.view.spacing, d.view.right);
       else this.resetView();
     }
@@ -412,7 +412,8 @@
       ctx.clearRect(0, 0, W, H);
       if (!n || this.spacing == null) return;
       const C = this.colors(), pw = this.plotW(), top = this.opts.topPad, bot = H - 6;
-      const s = getComputedStyle(this.el), cRS = s.getPropertyValue('--rs').trim(), cLine = s.getPropertyValue('--rsline').trim();
+      const s = getComputedStyle(this.el), css = k => s.getPropertyValue(k).trim();
+      const cRS = css('--rs'), cRSdim = css('--rs-dim'), cLine = css('--rsline'), cMid = css('--rsline-mid'), cFar = css('--rsline-far');
       const lo = Math.max(0, Math.ceil(this.right - pw / this.spacing)), hi = Math.min(n - 1, Math.floor(this.right));
       if (hi < lo) return;
       const y = v => top + (99 - v) / 98 * (bot - top);
@@ -434,16 +435,28 @@
 
       ctx.save();
       ctx.beginPath(); ctx.rect(0, 0, pw, H); ctx.clip();
-      const path = (arr, yf) => {
-        ctx.beginPath();
-        let started = false;
-        for (let i = Math.max(0, lo - 1); i <= Math.min(n - 1, hi + 1); i++) {
-          if (arr[i] == null) { started = false; continue; }
-          const xx = this.x(i), yy = yf(arr[i]);
-          if (!started) { ctx.moveTo(xx, yy); started = true; } else ctx.lineTo(xx, yy);
+      // 一段一段畫，每段用「這段終點那天」的狀態決定顏色和粗細；顏色相同的連續段合成一筆
+      const path = (arr, yf, style) => {
+        let cur = null;
+        ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+        for (let i = Math.max(1, lo); i <= Math.min(n - 1, hi + 1); i++) {
+          if (arr[i] == null || arr[i - 1] == null) { if (cur) ctx.stroke(); cur = null; continue; }
+          const [c, w] = style(i), key = c + w;
+          if (key !== cur) {
+            if (cur) ctx.stroke();
+            ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(this.x(i - 1), yf(arr[i - 1])); cur = key;
+          }
+          ctx.lineTo(this.x(i), yf(arr[i]));
         }
-        ctx.stroke();
+        if (cur) ctx.stroke();
+        ctx.lineJoin = 'miter'; ctx.lineCap = 'butt';
       };
+      // 訊號日的直虛線（和大盤圖相同）
+      if (this.vline != null && this.vline >= lo && this.vline <= hi) {
+        const xx = Math.round(this.x(this.vline)) + 0.5;
+        ctx.strokeStyle = css('--signal'); ctx.globalAlpha = 0.55; ctx.setLineDash([3, 4]);
+        ctx.beginPath(); ctx.moveTo(xx, top); ctx.lineTo(xx, H); ctx.stroke(); ctx.setLineDash([]); ctx.globalAlpha = 1;
+      }
       // RS 線（依畫面上看得到的範圍自動縮放）
       let lmin = Infinity, lmax = -Infinity;
       for (let i = lo; i <= hi; i++) {
@@ -454,9 +467,10 @@
         const pad = (lmax - lmin) * 0.08 || lmax * 0.02 || 1;
         const a = lmin - pad, b = lmax + pad;
         const yl = v => top + (b - v) / (b - a) * (bot - top);
-        ctx.strokeStyle = cLine; ctx.lineWidth = 1.2; ctx.globalAlpha = 0.85;
-        path(this.line, yl);
-        ctx.globalAlpha = 1;
+        path(this.line, yl, i => {
+          const d = this.dist[i];
+          return d == null || d < -0.2 ? [cFar, 1.2] : d < -0.1 ? [cMid, 1.3] : [cLine, 2.2];
+        });
         ctx.fillStyle = cLine;
         for (let i = lo; i <= hi; i++) {
           if (!this.nh[i] || this.line[i] == null) continue;
@@ -464,8 +478,7 @@
         }
       }
       // RS 評級
-      ctx.strokeStyle = cRS; ctx.lineWidth = 1.6;
-      path(this.rs, y);
+      path(this.rs, y, i => this.rs[i] >= 90 ? [cRS, 3.4] : [cRSdim, 1.6]);
       ctx.lineWidth = 1;
 
       // 十字線
