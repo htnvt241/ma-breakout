@@ -467,7 +467,7 @@
     const r = curPx.rs[i], L = curRS ? curRS.line[i] : null;
     const lab = r == null ? '<span class="muted">—（上市櫃未滿 240 個交易日）</span>'
       : `<b style="color:var(--rs)">${r}</b>${r >= 90 ? ' <span class="muted">領頭羊</span>' : r >= 80 ? ' <span class="muted">強勢</span>' : r >= 70 ? ' <span class="muted">達門檻</span>' : ''}`;
-    $('rLegend').innerHTML = `<b>${curPx.bars[i].t}</b><span>RS 評級 ${lab}</span>` +
+    $('rLegend').innerHTML = `<b>${curPx.bars[i].t}</b><span><b style="color:var(--rs)">RS 評級</b> ${lab}</span>` +
       (curRS ? `<span style="color:var(--rsline)">RS 線 ${L == null ? '—' : L.toFixed(1)}${curRS.nh[i] ? ' ●創一年新高' : ''}` +
         ` <span class="muted">（÷${IDX_NAME[curRS.key]}）</span></span>` : '');
   }
