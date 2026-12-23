@@ -540,7 +540,7 @@
     $('lBody').innerHTML = rows.length ? rows.map(o => `<tr data-c="${o.code}" data-d="${o.sd}"><td class="l"><b>${o.code}</b></td><td class="l">${o.name}</td>` +
       `<td class="l muted">${o.ind}</td><td class="l">${dShort(o.sd)}</td><td>${o.n}</td><td class="rk">${lateRk(o.ths)}</td><td class="rk">${lateRk(o.thd)}</td><td>${pctSpan(o.g)}</td><td><b style="color:var(--rs)">${o.rs}</b></td>` +
       `<td>${String(o.c)}</td><td>${amtFmt(o.amt)}</td><td>${pctSpan(o.r20)}</td><td>${pctSpan(o.rn)}</td></tr>`).join('')
-      : '<tr class="none"><td colspan="13" class="l muted">這一天沒有符合的股票（平均每天不到 1 檔，沒有是正常的）</td></tr>';
+      : '<tr class="none"><td colspan="13" class="l muted">這一天沒有符合的股票（平均每天約 1 檔，沒有是正常的）</td></tr>';
     $('lInfo').textContent = $('lInfo').dataset.warn || '點一列就會在上方顯示 K 線圖';
     lateH = Math.max(lateH, $('lWrap').offsetHeight);      // 只變高不變矮，換日期時下面的清單不會跳
     $('lWrap').style.minHeight = lateH + 'px';
