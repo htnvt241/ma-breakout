@@ -65,7 +65,7 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
         ix[k] = ff(np.array([m.get(d, np.nan) for d in cal]))
     b = ff(np.array([bench_adj.get(d, np.nan) for d in cal]))
     ratings, _ = RS.compute(data, stocks, cal, "2015-01-01")
-    ev, LT = [], []
+    ev, LT, WN = [], [], []
     for s in stocks:
         code, market, listed = s[0], s[2], (s[4] if len(s) > 4 else "")
         rows = data.get(code)
@@ -116,6 +116,18 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
                         break
             # 「後來轉強」：訊號日還沒有 200 日圓點，之後第 1～10 天第一次出現（q）；報酬從 q 的收盤起算
             if not nh[200][i]:
+                # 訊號後 1～10 天，每一天的狀態（給 rule_report 比較「只看第一次圓點」和「第一次全部達標」）
+                w = []
+                for j in range(1, 11):
+                    q = i + j
+                    if q >= T:
+                        break
+                    if nh[200][q]:
+                        w.append((cal[q], j, rt.get(cal[q], 0), bool(a[q] >= np.nanmax(a[max(0, q - 250):q])), a[q] / a[i] - 1,
+                                  *((a[q + h] / a[q] - b[q + h] / b[q]) if q + h < T else np.nan for h in (20, 60)),
+                                  a[q] / a[q - 1] - 1))
+                if w:
+                    WN.append((code, d, w))
                 q = next((i + j for j in range(1, 11) if i + j < T and nh[200][i + j]), None)
                 if q is not None:
                     amt_q = next((r[4] * r[6] for r in rows if r[0] == cal[q]), 0)
@@ -127,7 +139,7 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
             ev.append(e)
     N = len(ev)
     col = {k: np.array([e[k] for e in ev]) for k in ev[0] if not k.startswith("lag") and k != "late"}
-    ym = np.array([e["d"][:7] for e in ev])
+    ym = np.array([int(e["d"][:4]) * 12 + int(e["d"][5:7]) for e in ev])
     months = sorted(set(ym))
     out = []
     days = len({e["d"] for e in ev})
@@ -202,6 +214,7 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
         x = v[:, 0][~np.isnan(v[:, 0])]
         out.append(f"{nm}: n {len(v)} x20 {x.mean() * 100:.2f} med {np.median(x) * 100:.2f} win {(x > 0).mean() * 100:.1f} x60 {np.nanmean(v[:, 1]) * 100:.2f}")
     late_report(LT, cal, out)
+    rule_report(WN, cal, out)
     log("===RS_LINE_BEGIN===")
     for x in out:
         log("RSL " + x)
@@ -212,7 +225,7 @@ def late_report(LT, cal, out):
     """「後來轉強」名單：哪些條件能減少檔數又不變差。"""
     F = {k: np.array([e[k] for e in LT]) for k in LT[0]}
     nd = sum(1 for d in cal if d >= "2015-01-05")
-    ym = np.array([d[:7] for d in F["d"]])
+    ym = np.array([int(d[:4]) * 12 + int(d[5:7]) for d in F["d"]])
 
     def tv(sel, k):
         x, df = F[k], []
@@ -275,3 +288,55 @@ def late_report(LT, cal, out):
         for r in (85, 90):
             row(f"R>={r} & amt>={am / 1e4:.0f}w", (F["R"] >= r) & (F["amt"] >= am))
             row(f"R>={r} & gain<.2 & amt>={am / 1e4:.0f}w", (F["R"] >= r) & (G < .2) & (F["amt"] >= am))
+
+
+def rule_report(WN, cal, out):
+    """上榜規則比較。舊＝只檢查訊號後第一次圓點那天；新＝1～10 天內第一次「圓點＋評級達標＋收盤創 250 日新高」全部成立那天。
+    同一個訊號兩種規則都最多列一次。多出來＝新規則有、舊規則沒有的。"""
+    nd = sum(1 for d in cal if d >= "2015-01-05")
+
+    def row(nm, L):
+        x = np.array([(e[5], e[6]) for e in L], float).reshape(-1, 2)
+        d = np.array([e[0] for e in L])
+        ok = ~np.isnan(x[:, 0])
+        if ok.sum() < 30:
+            out.append(f"W {nm}|{len(L)}|too few")
+            return
+        cnt = {}
+        for v in d:
+            cnt[v] = cnt.get(v, 0) + 1
+        v = sorted(list(cnt.values()) + [0] * (nd - len(cnt)))
+        mm = {}
+        for dd, y in zip(d[ok], x[ok, 0]):
+            mm.setdefault(dd[:7], []).append(y)
+        mv = np.array([np.mean(z) for z in mm.values()])
+        c = [f"W {nm}", str(len(L)), f"{len(L) / nd:.2f}/d", f"p90 {v[int(nd * .9)]} p99 {v[int(nd * .99)]} max {v[-1]}", f"{x[ok, 0].mean() * 100:.2f}",
+             f"med {np.median(x[ok, 0]) * 100:.2f}", f"win {(x[ok, 0] > 0).mean() * 100:.1f}", f"x60 {np.nanmean(x[:, 1]) * 100:.2f}"]
+        for p0, p1 in PERIODS:
+            g = (d >= p0) & (d <= p1)
+            c.append("/".join(f"{np.nanmean(x[g, k]) * 100:.2f}" if (g & ok).sum() >= 30 else "-" for k in (0, 1)) + f" n{int(g.sum())}")
+        c.append(f"t0 {mv.mean() / (mv.std(ddof=1) / np.sqrt(len(mv))):.1f}")
+        out.append("|".join(c))
+
+    for r in (0, 70, 80, 85, 88, 90, 95):
+        old, new, extra = [], [], []
+        for _, _, w in WN:
+            f = w[0] if w[0][2] >= r and w[0][2] and w[0][3] else None
+            n = next((e for e in w if e[2] >= r and e[2] and e[3]), None)
+            if f:
+                old.append(f)
+            if n:
+                new.append(n)
+                if not f:
+                    extra.append(n)
+        row(f"R>={r} old", old)
+        row(f"R>={r} new", new)
+        row(f"R>={r} extra", extra)
+        row(f"R>={r} extra limit-up", [e for e in extra if e[7] >= .09])
+    for lo, hi in ((0, 70), (70, 80), (80, 85), (85, 90), (90, 95), (95, 100)):
+        row(f"band {lo}-{hi} first dot+p250", [w[0] for _, _, w in WN if lo <= w[0][2] < hi and w[0][2] and w[0][3]])
+        # 新規則：第一次圓點＋創高那天的評級落在這個區間
+        z = [next((e for e in w if e[3] and e[2]), None) for _, _, w in WN]
+        row(f"band {lo}-{hi} first dot&p250 day", [e for e in z if e and lo <= e[2] < hi])
+    z = [w for c, d, w in WN if c == "2330" and d == "2025-12-29"]
+    out.append(f"W 2330 2025-12-29: {[(e[0], e[2], e[3]) for e in z[0]] if z else None}")
