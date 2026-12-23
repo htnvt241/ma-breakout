@@ -199,6 +199,14 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
         for th in (.10, .15, .20):
             line(f"R>={r} & dist>=-{th}", (R >= r) & (D >= -th))
     line("bad: R<50 or dist<-.2", (R < 50) | (D < -.2))
+    # 「強」的評級門檻逐一比較（都要 RS 線離一年高點 20% 以內）
+    nr = D >= -.2
+    for r in (80, 82, 84, 85, 86, 87, 88, 89, 90, 91, 92, 93, 94, 95):
+        line(f"STRONG R>={r}", nr & (R >= r))
+    for lo, hi in ((80, 82), (82, 84), (84, 86), (86, 88), (88, 90), (90, 92), (92, 94), (94, 96), (96, 98), (98, 100)):
+        line(f"SBAND {lo}-{hi - 1}", nr & (R >= lo) & (R < hi))
+    for r in (88, 90):
+        line(f"NORMAL if strong>={r}", nr & (R >= 50) & (R < r))
     line("p60 & R>=80 & dist>=-.1", col["p60"] & (R >= 80) & (D >= -.1))
     line("p60 & bad", col["p60"] & ((R < 50) | (D < -.2)))
     for n in NS:
