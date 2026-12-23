@@ -804,7 +804,7 @@ def main():
         if ic:
             try:
                 for x in LATE.for_stock(rows, res, listed, ic, rs_map.get(code, {}), sig_start_s):
-                    late_rows.append([x[0], idx] + x[1:])
+                    late_rows.append([x[0], idx] + x[1:] + [theme_ranks(code, x[1]), theme_ranks(code, x[0])])
             except Exception as e:  # noqa: BLE001  這個名單出錯不擋網站發布
                 late_err.append(f"{code} {e}")
 

@@ -16,7 +16,7 @@ WINDOW = 10
 DOT_N, HIGH_N, MIN_BARS = 200, 250, 120
 MIN_RS = 90
 MIN_AMT = 1e7
-FIELDS = ["d", "s", "sd", "n", "g", "rs", "c", "amt", "r20", "rn"]
+FIELDS = ["d", "s", "sd", "n", "g", "rs", "c", "amt", "r20", "rn", "ths", "thd"]   # ths／thd＝訊號日／上榜日的主題排名，由 build_data 補上
 
 
 def is_dot(line, i, n=DOT_N):
