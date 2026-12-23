@@ -65,7 +65,7 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
         ix[k] = ff(np.array([m.get(d, np.nan) for d in cal]))
     b = ff(np.array([bench_adj.get(d, np.nan) for d in cal]))
     ratings, _ = RS.compute(data, stocks, cal, "2015-01-01")
-    ev = []
+    ev, LT = [], []
     for s in stocks:
         code, market, listed = s[0], s[2], (s[4] if len(s) > 4 else "")
         rows = data.get(code)
@@ -114,6 +114,16 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
                         q = i + j
                         e["late"] = tuple((a[q + h] / a[q] - b[q + h] / b[q]) if q + h < T else np.nan for h in (20, 60))
                         break
+            # 「後來轉強」：訊號日還沒有 200 日圓點，之後第 1～10 天第一次出現（q）；報酬從 q 的收盤起算
+            if not nh[200][i]:
+                q = next((i + j for j in range(1, 11) if i + j < T and nh[200][i + j]), None)
+                if q is not None:
+                    amt_q = next((r[4] * r[6] for r in rows if r[0] == cal[q]), 0)
+                    LT.append({"d": cal[q], "days": q - i, "gain": a[q] / a[i] - 1, "R": rt.get(cal[q], 0), "R0": R,
+                               "dist0": e["dist"], "chg": a[q] / a[q - 1] - 1, "amt": amt_q,
+                               "p250": bool(a[q] >= np.nanmax(a[max(0, q - 250):q])),
+                               "ext20": a[q] / np.nanmean(a[q - 19:q + 1]) - 1,
+                               **{f"x{h}": (a[q + h] / a[q] - b[q + h] / b[q]) if q + h < T else np.nan for h in (20, 60)}})
             ev.append(e)
     N = len(ev)
     col = {k: np.array([e[k] for e in ev]) for k in ev[0] if not k.startswith("lag") and k != "late"}
@@ -191,7 +201,77 @@ def run(data, stocks, cal, bench_adj, http_get, fetch_yahoo, idx_cache, log):
         v = np.array([e["late"] for e in ev if e["late"] and p0 <= e["d"] < p1], float)
         x = v[:, 0][~np.isnan(v[:, 0])]
         out.append(f"{nm}: n {len(v)} x20 {x.mean() * 100:.2f} med {np.median(x) * 100:.2f} win {(x > 0).mean() * 100:.1f} x60 {np.nanmean(v[:, 1]) * 100:.2f}")
+    late_report(LT, cal, out)
     log("===RS_LINE_BEGIN===")
     for x in out:
         log("RSL " + x)
     log("===RS_LINE_END===")
+
+
+def late_report(LT, cal, out):
+    """「後來轉強」名單：哪些條件能減少檔數又不變差。"""
+    F = {k: np.array([e[k] for e in LT]) for k in LT[0]}
+    nd = sum(1 for d in cal if d >= "2015-01-05")
+    ym = np.array([d[:7] for d in F["d"]])
+
+    def tv(sel, k):
+        x, df = F[k], []
+        for m in sorted(set(ym)):
+            al = (ym == m) & ~np.isnan(x)
+            g = al & sel
+            if g.sum() >= 2 and al.sum() > g.sum():
+                df.append(x[g].mean() - x[al].mean())
+        df = np.array(df)
+        return df.mean() / (df.std(ddof=1) / np.sqrt(len(df))) if len(df) > 5 else np.nan
+
+    def row(nm, sel):
+        x = F["x20"][sel]
+        x = x[~np.isnan(x)]
+        if len(x) < 30:
+            out.append(f"L {nm}|{int(sel.sum())}|too few")
+            return
+        cnt = {}
+        for d in F["d"][sel]:
+            cnt[d] = cnt.get(d, 0) + 1
+        v = sorted(list(cnt.values()) + [0] * (nd - len(cnt)))
+        c = [f"L {nm}", str(int(sel.sum())), f"{sel.sum() / nd:.2f}/d", f"p90 {v[int(nd * .9)]} max {v[-1]}", f"{x.mean() * 100:.2f}",
+             f"med {np.median(x) * 100:.2f}", f"win {(x > 0).mean() * 100:.1f}", f"x60 {np.nanmean(F['x60'][sel]) * 100:.2f}"]
+        for p0, p1 in PERIODS:
+            g = sel & (F["d"] >= p0) & (F["d"] <= p1)
+            c.append("/".join(f"{np.nanmean(F[k][g]) * 100:.2f}" if g.sum() >= 30 else "-" for k in ("x20", "x60")))
+        c.append(f"t {tv(sel, 'x20'):.1f}/{tv(sel, 'x60'):.1f}")
+        out.append("|".join(c))
+
+    al = np.ones(len(LT), bool)
+    row("all", al)
+    G = F["gain"]
+    for lo, hi in ((-1, .03), (.03, .06), (.06, .10), (.10, .15), (.15, .20), (.20, .30), (.30, 9)):
+        row(f"gain {lo}~{hi}", (G >= lo) & (G < hi))
+    for th in (.05, .08, .10, .12, .15, .20, .30):
+        row(f"gain<{th}", G < th)
+    for lo, hi in ((90, 100), (80, 90), (70, 80), (0, 70)):
+        row(f"R today {lo}-{hi}", (F["R"] >= lo) & (F["R"] < hi))
+        row(f"R signal {lo}-{hi}", (F["R0"] >= lo) & (F["R0"] < hi))
+    row("price 250 high", F["p250"])
+    row("not price 250 high", ~F["p250"])
+    for lo, hi in ((1, 2), (3, 5), (6, 10)):
+        row(f"days {lo}-{hi}", (F["days"] >= lo) & (F["days"] <= hi))
+    for lo, hi in ((-1, .03), (.03, .06), (.06, .09), (.09, 1)):
+        row(f"chg {lo}~{hi}", (F["chg"] >= lo) & (F["chg"] < hi))
+    for lo, hi in ((-.05, 1), (-.1, -.05), (-.2, -.1), (-9, -.2)):
+        row(f"dist0 {lo}~{hi}", (F["dist0"] >= lo) & (F["dist0"] < hi))
+    for th in (3e7, 5e7, 1e8, 3e8):
+        row(f"amt>={th / 1e4:.0f}w", F["amt"] >= th)
+    for lo, hi in ((-1, .05), (.05, .1), (.1, .15), (.15, .25), (.25, 9)):
+        row(f"ext20 {lo}~{hi}", (F["ext20"] >= lo) & (F["ext20"] < hi))
+    for r in (80, 85, 90, 95):
+        row(f"R>={r}", F["R"] >= r)
+        for g in (.10, .15, .20, .30):
+            row(f"R>={r} & gain<{g}", (F["R"] >= r) & (G < g))
+        row(f"R>={r} & p250", (F["R"] >= r) & F["p250"])
+        for g in (.15, .20):
+            row(f"R>={r} & p250 & gain<{g}", (F["R"] >= r) & F["p250"] & (G < g))
+    for am in (3e7, 5e7, 1e8):
+        for r in (85, 90):
+            row(f"R>={r} & amt>={am / 1e4:.0f}w", (F["R"] >= r) & (F["amt"] >= am))
+            row(f"R>={r} & gain<.2 & amt>={am / 1e4:.0f}w", (F["R"] >= r) & (G < .2) & (F["amt"] >= am))
