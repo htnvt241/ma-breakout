@@ -427,7 +427,9 @@
     curPx = px;
     curIdx = null; curRS = null;
     const si = px.idx.get(s.d);
-    const other = SIGS.filter(x => x.code === s.code && x !== s && filterOK(x)).map(x => px.idx.get(x.d)).filter(i => i != null);
+    const others = SIGS.filter(x => x.code === s.code && x !== s && filterOK(x));
+    const other = others.map(x => px.idx.get(x.d)).filter(i => i != null);
+    sigAt = new Map([s, ...others].map(x => [x.d, x]));       // 圖上有黃色標記的訊號日 → 那筆訊號
     chart.setData({
       bars: px.bars, ma: px.ma, maColors: MA_COLORS(), sigIdx: si, otherIdx: other,
       priceLine: si != null ? px.bars[si].c : null, from: Math.max(0, (si ?? px.bars.length - 1) - 60),
@@ -551,6 +553,16 @@
       tr.classList.toggle('sel', !!curSig && tr.dataset.c === curSig.code && tr.dataset.d === curSig.d));
   }
 
+  // 訊號日才顯示：所屬主題中排名最前的那個，例如「◆12: 矽智財概念股」；沒有主題顯示「-」
+  let sigAt = new Map();
+  function themeNote(d) {
+    const s = sigAt.get(d);
+    if (!s) return '';
+    if (!s.rk) return '<span class="muted">-</span>';
+    const t = `${s.rk}: ${THEMES[s.th[0][0]]}`;
+    return s.rk <= RANK_TOP ? `<span class="hl">◆${t}</span>` : `<span>${t}</span>`;
+  }
+
   function legend(i) {
     idxLegend(i);
     rsLegend(i);
@@ -562,7 +574,7 @@
     $('cLegend').innerHTML = `<b>${b.t}</b><span>開 ${num(b.o)}</span><span>高 ${num(b.h)}</span><span>低 ${num(b.l)}</span>` +
       `<span>收 <b class="${cls(ch)}">${num(b.c)}</b> ${pctSpan(ch, 2)}</span><span>量 ${b.v.toLocaleString()} 張</span>`;
     $('cMA').innerHTML = [5, 10, 20, 60, 120].map(k =>
-      `<span style="color:var(--ma${k})">${k}MA ${num(curPx.ma[k][i])}</span>`).join('');
+      `<span style="color:var(--ma${k})">${k}MA ${num(curPx.ma[k][i])}</span>`).join('') + themeNote(b.t);
   }
 
   // ---------- 事件

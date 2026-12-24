@@ -193,3 +193,4 @@ table.late tbody tr[data-c]:hover { background: var(--panel2); }
 table.late tbody tr.sel { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 table.late th.rk, table.late td.rk { text-align: center; }
 table.late td.rk .hl { color: var(--hl); font-weight: 600; }
+#cMA .hl { color: var(--hl); font-weight: 600; }
